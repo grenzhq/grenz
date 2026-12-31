@@ -1,6 +1,6 @@
 {
   "name": "grenz",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "description": "Scoped, revocable, observable permissions for AI agents acting on behalf of humans.",

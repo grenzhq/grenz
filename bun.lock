@@ -7,7 +7,7 @@
     },
     "console": {
       "name": "@grenz/console",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "class-variance-authority": "^0.7.1",
         "cn": "^0.3.0",
@@ -32,7 +32,7 @@
     },
     "proxy": {
       "name": "@grenz/proxy",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "grenz": "./src/index.ts",
       },

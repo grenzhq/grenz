@@ -78,6 +78,9 @@ jobs:
             --output-certificate SHA256SUMS.txt.pem
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          # Written notes go above the generated changelog. A tag without a notes
+          # file still releases: the action warns and uses the changelog alone.
+          body_path: docs/releases/${{ github.ref_name }}.md
           files: |
             artifacts/grenz-linux-x64
             artifacts/grenz-linux-arm64

@@ -40,7 +40,7 @@ import { runDoctor } from "./cli/doctor.ts";
 import { runToken } from "./cli/token.ts";
 import { runBreakGlass } from "./cli/break-glass.ts";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 const HELP = `grenz ${VERSION} — scoped, revocable permissions for AI agents
 

@@ -515,8 +515,9 @@ edit does not:
 > **Upgrading from 0.3.0 or earlier?** Most of these calls used to be named
 > `repo:write`. A policy that allows only `repo:write` now refuses them until you
 > name them, or asks if you list them under `require_approval`. The other
-> direction needs care: a policy that allows `*` and denies just `repo:write` no
-> longer denies them, so add the names above to its `deny` list.
+> direction needs care: a policy that allows `*` and denies just `repo:write` or
+> `repo:*` no longer denies them, so add the names above to its `deny` list. The
+> [0.4.0 notes](docs/releases/v0.4.0.md#upgrading) have the steps.
 
 > **Wildcards are broad.** On a semantic adapter, `allow: ["issue:*"]` grants
 > reads *and* writes. Prefer enumerating access levels (`issue:read`,

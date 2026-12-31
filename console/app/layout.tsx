@@ -8,6 +8,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { ConsoleDataProvider } from "@/components/console-data";
+import { ProblemBanner } from "@/components/problem-banner";
+import { PolicyProvider } from "@/components/use-policy";
 import { THEME_INIT } from "@/components/theme-toggle";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -27,15 +29,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <ConsoleDataProvider>
+          <PolicyProvider>
           <TooltipProvider delayDuration={200}>
             <SidebarProvider>
               <AppSidebar />
               <SidebarInset className="min-w-0">
                 <SiteHeader />
+                <ProblemBanner />
                 {children}
               </SidebarInset>
             </SidebarProvider>
           </TooltipProvider>
+          </PolicyProvider>
         </ConsoleDataProvider>
       </body>
     </html>

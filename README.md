@@ -16,9 +16,9 @@ printf %s "$GITHUB_TOKEN" | grenz protect
 ```
 
 That's it — no YAML to write. Your token moves into an encrypted vault, a safe
-default policy is generated for you (irreversible actions — merge, delete, CI
-changes — pause for your approval; everything else flows and is logged), and
-you're told exactly how to point your agent at Grenz.
+default policy is generated for you (merges, deletes, force pushes, approving
+reviews, CI changes, and repository settings or access pause for your approval;
+everything else flows and is logged), and you're told exactly how to point your agent at Grenz.
 
 ```bash
 grenz demo-attack     # see what a tightly-scoped token still can't do, in ~1 second
@@ -499,6 +499,24 @@ policies read in domain terms (Linear uses `save_*` upserts → `:write`). Unmap
 calls fall back to `call:<name>`, which a deny-by-default policy still blocks.
 Adapters are the seed of Grenz's "policy graph" —
 [add one](proxy/src/adapters) without touching call sites.
+
+The GitHub actions worth naming in a policy, because each does something a file
+edit does not:
+
+| Action | Covers |
+|---|---|
+| `pr:merge` | Merging a pull request, or one branch straight into another |
+| `pr:approve` | A review that approves, which counts as *your* review |
+| `data:delete` | Deleting branches, tags, releases and comments; force pushes |
+| `actions:write` | Workflow runs and files, dispatches, deployments, check results |
+| `admin:write` | Visibility, transfers, collaborators, keys, webhooks, branch rules |
+| `repo:delete` | Deleting the repository |
+
+> **Upgrading from 0.3.0 or earlier?** Most of these calls used to be named
+> `repo:write`. A policy that allows only `repo:write` now refuses them until you
+> name them, or asks if you list them under `require_approval`. The other
+> direction needs care: a policy that allows `*` and denies just `repo:write` no
+> longer denies them, so add the names above to its `deny` list.
 
 > **Wildcards are broad.** On a semantic adapter, `allow: ["issue:*"]` grants
 > reads *and* writes. Prefer enumerating access levels (`issue:read`,
@@ -1156,10 +1174,10 @@ grenz explain github pr:merge
 
 ## Live console
 
-A minimal local dashboard — requests, allow/deny/approval counts, one-click
-approve/deny, shadow would-block tallies, per-agent and per-upstream budget
-usage, live risk badges, and active grants/delegations — lives in
-[`console/`](console). It reads the proxy's loopback admin API server-side;
+A local dashboard lives in [`console/`](console): what is waiting on you, with
+approve and deny; every request, with the rule that decided it; what the
+firewall stopped; each agent's activity and risk; budgets and temporary access;
+and a policy editor that checks a change before it saves. It reads the proxy's loopback admin API server-side;
 the admin token never reaches the browser.
 
 ```bash

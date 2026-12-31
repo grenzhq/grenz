@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
 
 /**
  * In-app confirm/prompt dialogs — the console's own surface, never the browser's
@@ -126,10 +125,7 @@ export function useModal() {
             <AlertDialogAction
               disabled={!matched}
               onClick={() => settle(true)}
-              className={cn(
-                (pending.opts.tone ?? "brand") === "danger" &&
-                  "bg-deny text-background hover:bg-deny/90",
-              )}
+              variant={pending.opts.tone === "danger" ? "destructive" : "default"}
             >
               {pending.opts.confirmLabel ?? "Confirm"}
             </AlertDialogAction>

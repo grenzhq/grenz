@@ -3,11 +3,19 @@
 import type { CapState } from "@/lib/capabilities";
 import { cn } from "@/lib/utils";
 
-const OPTIONS: ReadonlyArray<{ value: CapState; label: string; on: string }> = [
-  { value: "allow", label: "Allow", on: "bg-allow/15 text-allow-foreground" },
-  { value: "ask", label: "Ask me", on: "bg-held/15 text-held-foreground" },
-  { value: "block", label: "Block", on: "bg-deny/15 text-deny-foreground" },
+const OPTIONS: ReadonlyArray<{ value: CapState; on: string }> = [
+  { value: "allow", on: "bg-allow/15" },
+  { value: "ask", on: "bg-held/15" },
+  { value: "block", on: "bg-deny/15" },
 ];
+
+export const STATE_WORD: Record<CapState, string> = { allow: "Allow", ask: "Ask me", block: "Block" };
+
+export const STATE_TONE: Record<CapState, string> = {
+  allow: "text-allow-foreground",
+  ask: "text-held-foreground",
+  block: "text-deny-foreground",
+};
 
 /** Allow / Ask me / Block — the three states a capability can be in, which are
  *  the policy's three clauses wearing words a person would use. */
@@ -17,7 +25,8 @@ export function StateToggle({
   label,
   disabled,
 }: {
-  value: CapState;
+  /** Null when nothing has been chosen. */
+  value: CapState | null;
   onChange: (next: CapState) => void;
   label: string;
   disabled?: boolean;
@@ -39,12 +48,12 @@ export function StateToggle({
             disabled={disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              "h-[26px] flex-1 rounded-md text-[11.5px] font-medium transition-colors",
-              active ? cn(o.on, "font-semibold") : "text-muted-foreground hover:text-foreground",
+              "focus-visible:ring-ring/50 h-[26px] flex-1 rounded-md text-[12px] font-medium outline-none transition-colors focus-visible:ring-3",
+              active ? cn(o.on, STATE_TONE[o.value]) : "text-muted-foreground hover:text-foreground",
               disabled && "cursor-not-allowed opacity-50",
             )}
           >
-            {o.label}
+            {STATE_WORD[o.value]}
           </button>
         );
       })}

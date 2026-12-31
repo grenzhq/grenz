@@ -45,26 +45,33 @@ describe("RequestLog", () => {
     log.close();
   });
 
-  test("recentByReasons filters to the given reasons, newest-first, with a stable id", () => {
+  test("repeated counts each distinct refusal, newest first, with details from its latest row", () => {
     const log = new RequestLog(dbPath);
-    log.record(entry({ ts: 1, decision: "allow", reason: "explicit_allow" }));
-    log.record(entry({ ts: 2, decision: "deny", reason: "tripwire", forwarded: false, status: null, count: 0 }));
-    log.record(entry({ ts: 3, decision: "allow", reason: "explicit_allow" }));
-    log.record(entry({ ts: 4, decision: "deny", reason: "flow_denied", forwarded: false, status: null, count: 0 }));
-    const events = log.recentByReasons(["tripwire", "flow_denied"], 10);
-    expect(events.map((e) => e.reason)).toEqual(["flow_denied", "tripwire"]); // newest-first
-    // ids are the SQLite rowids: monotonic, unique, newest has the larger id.
-    expect(events[0]!.id).toBeGreaterThan(events[1]!.id);
+    const deny = { decision: "deny", forwarded: false, status: null, count: 0 } as const;
+    log.record(entry({ ...deny, ts: 1, reason: "tripwire" })); // before the window
+    log.record(entry({ ...deny, ts: 10, reason: "explicit_deny", action: "repo:delete" }));
+    log.record(entry({ ...deny, ts: 11, reason: "explicit_deny", action: "admin:write" }));
+    log.record(entry({ ts: 12 }));
+    log.record(entry({ ...deny, ts: 13, reason: "explicit_deny", action: "repo:delete" }));
+    const rows = log.repeated(["explicit_deny", "tripwire"], 10, 10);
+    expect(rows.map((r) => [r.action, r.occurrences, r.ts])).toEqual([
+      ["repo:delete", 2, 13],
+      ["admin:write", 1, 11],
+    ]);
+    expect(rows[0]!.id).toBeGreaterThan(rows[1]!.id);
+    expect(log.repeated(["explicit_deny"], 10, 1)).toHaveLength(1);
+    expect(log.repeated([], 0, 10)).toEqual([]);
     log.close();
   });
 
-  test("recentByReasons honors the limit and returns [] for no reasons", () => {
+  test("repeated keeps a revoked agent's refusals to one entry", () => {
     const log = new RequestLog(dbPath);
-    for (let i = 0; i < 5; i++) {
-      log.record(entry({ ts: i, decision: "deny", reason: "tripwire", forwarded: false, status: null, count: 0 }));
+    for (const [i, action] of ["repo:read", "pr:read", "issue:read"].entries()) {
+      log.record(entry({ ts: i, action, reason: "token_revoked", decision: "deny", forwarded: false, status: null, count: 0 }));
     }
-    expect(log.recentByReasons(["tripwire"], 3).length).toBe(3);
-    expect(log.recentByReasons([], 10)).toEqual([]);
+    const rows = log.repeated(["token_revoked"], 0, 10);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.occurrences).toBe(3);
     log.close();
   });
 
@@ -153,7 +160,7 @@ describe("RequestLog", () => {
     const row = reopened.recent(1)[0]!;
     const keys = Object.keys(row).sort();
     expect(keys).toEqual(
-      ["action", "agentId", "count", "decision", "delegationId", "forwarded", "method", "reason", "shadow", "status", "target", "tool", "ts", "upstream"].sort(),
+      ["action", "agentId", "count", "decision", "delegationId", "forwarded", "id", "method", "reason", "shadow", "status", "target", "tool", "ts", "upstream"].sort(),
     );
     reopened.close();
   });
@@ -236,6 +243,34 @@ describe("hasForwardedActionSince", () => {
       reason: "upstream_error", forwarded: false, status: null, count: 0,
     }));
     expect(log.hasForwardedActionSince("claude-code", "github", "repo:delete", 0)).toBe(false);
+    log.close();
+  });
+});
+
+describe("RequestLog for the console", () => {
+  test("recent() pages back from an id without gaps or repeats", () => {
+    const log = new RequestLog(dbPath);
+    for (let i = 1; i <= 5; i++) log.record(entry({ ts: i }));
+    const first = log.recent(2);
+    const second = log.recent(2, first.at(-1)!.id);
+    expect([...first, ...second].map((r) => r.ts)).toEqual([5, 4, 3, 2]);
+    expect(log.recent(2, 1)).toEqual([]);
+    log.close();
+  });
+
+  test("hourly() counts every settled row once, and keeps empty hours", () => {
+    const H = 3_600_000;
+    const log = new RequestLog(dbPath);
+    log.record(entry({ ts: 10 * H + 1 }));
+    log.record(entry({ ts: 10 * H + 2, reason: "approval_granted" }));
+    log.record(entry({ ts: 10 * H + 3, decision: "deny", reason: "approval_expired" }));
+    log.record(entry({ ts: 12 * H, decision: "require_approval", reason: "approvals_unavailable" }));
+    log.record(entry({ ts: 9 * H })); // before the window
+    expect(log.hourly(10 * H, 12 * H + 5)).toEqual([
+      { t: 10 * H, allow: 1, approved: 1, deny: 1 },
+      { t: 11 * H, allow: 0, approved: 0, deny: 0 },
+      { t: 12 * H, allow: 0, approved: 0, deny: 1 },
+    ]);
     log.close();
   });
 });

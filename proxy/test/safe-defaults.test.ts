@@ -13,7 +13,9 @@ function grant(grants: SafeGrant[], tool: string): SafeGrant {
 describe("buildSafeDefaults", () => {
   test("github / normal: only the irreversible + unmapped-write actions ask", () => {
     const g = grant(buildSafeDefaults(gh, "normal"), "github");
-    expect(g.require_approval).toEqual(["actions:write", "api:write", "pr:merge", "repo:delete"]);
+    expect(g.require_approval).toEqual([
+      "actions:write", "admin:write", "api:write", "data:delete", "pr:approve", "pr:merge", "repo:delete",
+    ]);
     // routine work is allowed outright
     expect(g.allow).toContain("repo:read");
     expect(g.allow).toContain("pr:create");

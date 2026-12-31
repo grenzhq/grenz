@@ -1,76 +1,67 @@
 "use client";
 
-import { Card, CardContent } from "@/components/ui/card";
 import { useConsole } from "@/components/console-data";
-import { EmptyNote, PageHeader } from "@/components/page-header";
+import { EmptyNote, Page, PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-function Meter({ spent, limit }: { spent: number; limit: number }) {
-  const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
+function Meter({ label, spent, limit, note }: { label: string; spent: number; limit: number; note?: string }) {
+  const share = limit > 0 ? Math.min(1, spent / limit) : 1;
   return (
-    <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-      <div
-        className={cn(
-          "h-full rounded-full",
-          pct >= 100 ? "bg-deny" : pct >= 80 ? "bg-held" : "bg-primary",
-        )}
-        style={{ width: `${pct}%` }}
-      />
+    <div>
+      <div className="flex items-baseline gap-2 text-[13px]">
+        <span>{label}</span>
+        {note && <span className="text-muted-foreground text-[12px]">{note}</span>}
+        <span className={cn("ml-auto tabular-nums", share >= 1 && "text-deny-foreground font-medium")}>
+          {formatCount(spent)} <span className="text-muted-foreground">of {formatCount(limit)}</span>
+        </span>
+      </div>
+      <div className="bg-muted mt-1.5 h-1.5 overflow-hidden rounded-full">
+        <div
+          className={cn(
+            "h-full origin-left rounded-full transition-transform duration-500 motion-reduce:transition-none",
+            share >= 1 ? "bg-deny" : share >= 0.8 ? "bg-held" : "bg-primary",
+          )}
+          style={{ transform: `scaleX(${share})` }}
+        />
+      </div>
     </div>
   );
 }
 
 export default function BudgetsPage() {
-  const { budgets } = useConsole();
-  const withLimits = budgets.filter((b) => b.limit !== null || b.upstreams.length > 0);
+  const { budgets, ready } = useConsole();
+  const capped = budgets.filter((b) => b.limit !== null || b.upstreams.length > 0);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
+    <Page>
       <PageHeader title="Budgets">
-        Request ceilings per agent and per upstream, over the last hour. Exhausting a budget denies
-        the next request rather than queuing it.
+        How much each agent may do in an hour. When a budget runs out, the next request is refused until older ones
+        drop out of the hour. Change the numbers under <code className="font-mono text-[12.5px]">budget</code> in
+        policy.yaml.
       </PageHeader>
 
-      <Card className="min-w-0 gap-0 overflow-hidden py-0">
-        <CardContent className="px-0">
-          {withLimits.length === 0 ? (
-            <EmptyNote>No budgets set — nothing is capped.</EmptyNote>
-          ) : (
-            withLimits.map((b) => (
-              <div
-                key={b.agent}
-                className="border-border-soft flex flex-col gap-2.5 border-b px-[18px] py-3.5 last:border-b-0"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[12.5px] font-medium">{b.agent}</span>
-                  {b.override && (
-                    <span className="border-held/30 bg-held/10 text-held-foreground rounded-full border px-2 py-0.5 text-[11px] font-medium">
-                      override
-                    </span>
-                  )}
-                  <span className="text-muted-foreground ml-auto font-mono text-[11.5px]">
-                    {b.spent}/{b.limit ?? "unlimited"}
-                  </span>
-                </div>
-                {b.limit !== null && <Meter spent={b.spent} limit={b.limit} />}
+      {capped.length === 0 ? (
+        <Panel title="Agents">
+          <EmptyNote>{ready ? "No budgets are set, so nothing is capped." : "Loading"}</EmptyNote>
+        </Panel>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {capped.map((b) => (
+            <Panel key={b.agent} title={b.agent}>
+              <div className="flex flex-col gap-4 px-[18px] py-4">
+                {b.limit !== null && (
+                  <Meter label="Everything" spent={b.spent} limit={b.limit} note={b.override ? "its own limit" : undefined} />
+                )}
                 {b.upstreams.map((u) => (
-                  <div key={u.upstream} className="flex flex-col gap-1.5 pl-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-muted-foreground font-mono text-[11.5px]">
-                        {u.upstream}
-                      </span>
-                      <span className="text-muted-foreground ml-auto font-mono text-[11.5px]">
-                        {u.spent}/{u.limit}
-                      </span>
-                    </div>
-                    <Meter spent={u.spent} limit={u.limit} />
-                  </div>
+                  <Meter key={u.upstream} label={u.upstream} spent={u.spent} limit={u.limit} />
                 ))}
               </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
-    </div>
+            </Panel>
+          ))}
+        </div>
+      )}
+    </Page>
   );
 }

@@ -191,3 +191,21 @@ describe("blast-radius: severity", () => {
     expect(gh.autoAllow).not.toContain("repo:delete");
   });
 });
+
+describe("blast-radius: warns only about real reach", () => {
+  const report = analyzeBlastRadius({
+    agent: "claude-code",
+    upstreams: { linear: { type: "linear" }, bait: { type: "github", decoy: true } },
+    policy: policy([{ tool: "linear", allow: ["session:*", "issue:read"] }]),
+    delegations: NO_DELEGATIONS,
+    now: 0,
+  });
+
+  test("the MCP handshake is not a broad grant", () => {
+    expect(report.upstreams.find((u) => u.upstream === "linear")!.broadGrants).toEqual([]);
+  });
+
+  test("a decoy is not reachable, so it is not listed", () => {
+    expect(report.upstreams.map((u) => u.upstream)).toEqual(["linear"]);
+  });
+});

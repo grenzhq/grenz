@@ -1,177 +1,89 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Plus, X } from "lucide-react";
+import { useId, useState } from "react";
+import { Lock, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { PageHeader } from "@/components/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Page, PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { RemotePolicyAlert } from "@/components/policy-alerts";
+import { SaveBar } from "@/components/save-bar";
 import { useModal } from "@/components/use-modal";
+import { usePolicy } from "@/components/use-policy";
+import type { EditorGrant, Entry } from "@/lib/capabilities";
+import { SUGGESTED_ACTIONS, TOOL_PRESETS, type ToolPreset } from "@/lib/tools";
 import { cn } from "@/lib/utils";
 
-type Entry = string | Record<string, unknown>;
 type ListKey = "allow" | "require_approval" | "deny";
-
-interface Grant {
-  tool: string;
-  allow: Entry[];
-  require_approval: Entry[];
-  deny: Entry[];
-}
-
-interface PolicyDoc {
-  editable: boolean;
-  grants: Grant[];
-  advancedSections: string[];
-  digest: string;
-}
 
 const LISTS: Array<{
   key: ListKey;
   label: string;
-  placeholder: string;
   labelClass: string;
   chipClass: string;
 }> = [
   {
     key: "allow",
     label: "Allow",
-    placeholder: "e.g. repo:read",
     labelClass: "text-allow-foreground",
     chipClass: "border-allow/30 bg-allow/10 text-allow-foreground",
   },
   {
     key: "require_approval",
-    label: "Needs approval",
-    placeholder: "e.g. issue:update",
+    label: "Ask me",
     labelClass: "text-held-foreground",
     chipClass: "border-held/30 bg-held/10 text-held-foreground",
   },
   {
     key: "deny",
     label: "Deny",
-    placeholder: "e.g. pr:merge",
     labelClass: "text-deny-foreground",
     chipClass: "border-deny/30 bg-deny/10 text-deny-foreground",
   },
 ];
 
-/** Starter cards for the tools Grenz ships adapters for. Seeded with safe
- *  defaults — reads allowed, irreversible actions gated behind approval — so a
- *  new user gets a working, sensible policy in one click instead of a blank card
- *  and a "now what?". These mirror the classification the proxy applies. */
-interface Preset {
-  tool: string;
-  label: string;
-  seed: { allow: string[]; require_approval: string[]; deny: string[] };
-}
-const PRESETS: Preset[] = [
-  {
-    tool: "github",
-    label: "GitHub",
-    seed: {
-      allow: ["repo:read", "pr:read", "issue:read", "issue:write"],
-      require_approval: ["pr:merge", "repo:delete", "actions:write"],
-      deny: [],
-    },
-  },
-  {
-    tool: "linear",
-    label: "Linear",
-    seed: {
-      allow: ["issue:read", "issue:create", "issue:update", "comment:create", "project:read"],
-      require_approval: ["issue:delete"],
-      deny: [],
-    },
-  },
-  {
-    tool: "slack",
-    label: "Slack",
-    seed: {
-      allow: ["chat:read", "channel:read"],
-      require_approval: ["chat:write", "call:*"],
-      deny: [],
-    },
-  },
-];
-
-/** The action vocabulary each adapter understands — offered as click-to-add
- *  chips so the user picks from real action names instead of guessing at
- *  syntax. Kept in sync with the proxy's per-adapter classification. */
-const SUGGESTED: Record<string, string[]> = {
-  github: [
-    "repo:read", "repo:write", "repo:delete", "pr:read", "pr:write", "pr:merge",
-    "issue:read", "issue:write", "actions:read", "actions:write", "api:read", "api:write",
-  ],
-  linear: [
-    "issue:read", "issue:create", "issue:update", "issue:delete",
-    "comment:create", "project:read", "cycle:read",
-  ],
-  slack: ["chat:read", "chat:write", "channel:read", "channel:write", "call:*"],
-  mcp: ["call:*"],
-};
-
 function isScoped(e: Entry): e is Record<string, unknown> {
   return typeof e === "object" && e !== null;
 }
-function scopedLabel(e: Record<string, unknown>): string {
-  const action = typeof e.action === "string" ? e.action : "?";
-  const targets = Array.isArray(e.targets) ? ` → ${(e.targets as unknown[]).join(", ")}` : "";
-  return `${action}${targets}`;
+function scoped(e: Record<string, unknown>): { action: string; targets: string } {
+  return {
+    action: typeof e.action === "string" ? e.action : "?",
+    targets: Array.isArray(e.targets) ? e.targets.join(", ") : "",
+  };
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new Error(`http ${res.status}`);
-  return (await res.json()) as T;
-}
-
-export default function PolicyPage() {
-  const [doc, setDoc] = useState<PolicyDoc | null>(null);
-  const [grants, setGrants] = useState<Grant[]>([]);
-  const [digest, setDigest] = useState<string>("");
-  const [dirty, setDirty] = useState(false);
-  const [msg, setMsg] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [offline, setOffline] = useState(false);
+export default function RulesPage() {
+  const { doc, grants, dirty, busy, msg, setMsg, edit, undo, save } = usePolicy();
   const [newTool, setNewTool] = useState("");
   const { confirm, node: modalNode } = useModal();
 
-  const load = useCallback(async () => {
-    try {
-      const d = await getJson<PolicyDoc>("/api/policy");
-      setDoc(d);
-      setGrants(structuredClone(d.grants ?? []));
-      setDigest(d.digest ?? "");
-      setDirty(false);
-      setOffline(false);
-    } catch {
-      setOffline(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const mutate = (fn: (g: Grant[]) => Grant[]) => {
-    setGrants((prev) => fn(structuredClone(prev)));
-    setDirty(true);
-    setMsg(null);
-  };
-
+  /** An action is in one list: with two, the stricter wins and the other is dead
+   *  text that reads like permission. So adding it here takes it from there. */
   const addPattern = (tool: string, key: ListKey, value: string) => {
-    const v = value.trim();
-    if (!v) return;
-    mutate((g) => {
-      const t = g.find((x) => x.tool === tool);
-      if (t && !t[key].includes(v)) t[key].push(v);
-      return g;
-    });
+    const grant = grants.find((g) => g.tool === tool);
+    if (!grant || grant[key].includes(value)) return;
+    const from = LISTS.find((l) => l.key !== key && grant[l.key].includes(value));
+    const scoped = LISTS.find((l) => l.key !== key && grant[l.key].some((e) => isScoped(e) && e.action === value));
+    edit((held) =>
+      held.map((g) =>
+        g.tool !== tool
+          ? g
+          : {
+              ...g,
+              allow: g.allow.filter((e) => e !== value),
+              require_approval: g.require_approval.filter((e) => e !== value),
+              deny: g.deny.filter((e) => e !== value),
+              [key]: [...g[key], value],
+            },
+      ),
+    );
+    const to = LISTS.find((l) => l.key === key)?.label;
+    if (from) setMsg({ kind: "info", text: `Moved ${value} from ${from.label} to ${to}.` });
+    else if (scoped) setMsg({ kind: "warn", text: `${value} is also under ${scoped.label} in policy.yaml. The stricter one wins.` });
   };
   const removeEntry = (tool: string, key: ListKey, idx: number) =>
-    mutate((g) => {
+    edit((g) => {
       const t = g.find((x) => x.tool === tool);
       if (t) t[key].splice(idx, 1);
       return g;
@@ -184,8 +96,8 @@ export default function PolicyPage() {
         title: `Remove ${tool}?`,
         body: (
           <>
-            This card has <b>target-scoped rules</b> that will be removed too. This isn&#39;t saved until you press
-            Save.
+            It has rules limited to specific targets, which can only be written again in policy.yaml. Nothing is
+            removed until you save.
           </>
         ),
         confirmLabel: "Remove",
@@ -193,24 +105,20 @@ export default function PolicyPage() {
       });
       if (!ok) return;
     }
-    mutate((g) => g.filter((x) => x.tool !== tool));
+    edit((g) => g.filter((x) => x.tool !== tool));
   };
   const addTool = () => {
     const name = newTool.trim();
     if (!name) return;
     if (grants.some((g) => g.tool === name)) {
-      setMsg({ kind: "err", text: `A card for "${name}" already exists.` });
+      setMsg({ kind: "err", text: `${name} already has rules below.` });
       return;
     }
-    mutate((g) => [...g, { tool: name, allow: [], require_approval: [], deny: [] }]);
+    edit((g) => [...g, { tool: name, allow: [], require_approval: [], deny: [] }]);
     setNewTool("");
   };
-  const addPreset = (p: Preset) => {
-    if (grants.some((g) => g.tool === p.tool)) {
-      setMsg({ kind: "info", text: `A "${p.tool}" card already exists — scroll down to edit it.` });
-      return;
-    }
-    mutate((g) => [
+  const addPreset = (p: ToolPreset) => {
+    edit((g) => [
       ...g,
       {
         tool: p.tool,
@@ -219,263 +127,218 @@ export default function PolicyPage() {
         deny: [...p.seed.deny],
       },
     ]);
-    setMsg({ kind: "info", text: `Added ${p.label} with safe defaults — review, then Save to apply.` });
-  };
-
-  const send = async (dryRun: boolean) => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/policy", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ grants, dryRun, baseDigest: digest }),
-      });
-      const body = (await res.json()) as { error?: string; detail?: string; digest?: string; grants?: number };
-      if (res.ok) {
-        if (dryRun) {
-          setMsg({ kind: "ok", text: `Valid — compiles to ${body.grants} grant(s).` });
-        } else {
-          setMsg({ kind: "ok", text: "Saved. The live policy reloaded." });
-          if (body.digest) setDigest(body.digest);
-          setDirty(false);
-        }
-      } else if (res.status === 409 && body.error === "stale_edit") {
-        setMsg({ kind: "err", text: "The policy changed on disk — reloaded the latest. Re-apply your edit." });
-        await load();
-      } else if (res.status === 400) {
-        setMsg({ kind: "err", text: `Rejected: ${body.detail ?? body.error}. Nothing was written.` });
-      } else {
-        setMsg({ kind: "err", text: body.error ?? `Failed (${res.status}).` });
-      }
-    } catch {
-      setMsg({ kind: "err", text: "Couldn't reach the proxy." });
-    } finally {
-      setBusy(false);
-    }
+    setMsg({ kind: "info", text: `Added ${p.label}: reading is allowed and changes ask you first. Look it over, then save.` });
   };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
-      <PageHeader title="Policy">
-        The rules every agent is held to. An agent may do what&#39;s in{" "}
-        <span className="text-allow-foreground font-medium">Allow</span>, needs your sign-off for
-        anything in <span className="text-held-foreground font-medium">Needs approval</span>, and is
-        blocked by <span className="text-deny-foreground font-medium">Deny</span> — everything else
-        is denied by default. Saving applies instantly, no restart.
+    <Page>
+      <PageHeader title="Rules">
+        What agents may do with each tool. When rules overlap, deny wins, then ask, then allow. Anything with no rule
+        is refused.
       </PageHeader>
 
-      {offline && (
-        <Alert variant="destructive">
-          <AlertTriangle />
-          <AlertTitle>Can&rsquo;t reach the Grenz proxy.</AlertTitle>
-          <AlertDescription>
-            Start it with <code className="font-mono">grenz run</code>.
-          </AlertDescription>
-        </Alert>
-      )}
+      {doc && !doc.editable && <RemotePolicyAlert />}
 
-      {doc && !doc.editable && (
-        <Alert>
-          <AlertTitle>This policy is managed remotely.</AlertTitle>
-          <AlertDescription>
-            It arrives as a signed <code className="font-mono">policy_source</code> and is read-only
-            here. Edit it at the source and it will be redistributed.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {doc?.editable && (
+      {!doc ? (
+        <Skeleton className="h-[420px] w-full rounded-xl" />
+      ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground mr-1 text-[12.5px]">Add tool</span>
-            {PRESETS.map((p) => {
-              const exists = grants.some((g) => g.tool === p.tool);
-              return (
-                <Button
-                  key={p.tool}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-[30px]"
-                  onClick={() => addPreset(p)}
-                  disabled={exists}
-                  title={exists ? "Already added" : `Add ${p.label} with safe defaults`}
-                >
-                  <Plus className="size-3.5" />
-                  {p.label}
-                </Button>
-              );
-            })}
-            <div className="flex items-center gap-1.5">
-              <Input
-                value={newTool}
-                onChange={(e) => setNewTool(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addTool()}
-                placeholder="custom…"
-                aria-label="New tool name"
-                className="h-[30px] w-[130px] text-[12.5px]"
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+            {grants.map((g) => (
+              <ToolRules
+                key={g.tool}
+                grant={g}
+                editable={doc.editable}
+                onAdd={(key, value) => addPattern(g.tool, key, value)}
+                onRemove={(key, i) => removeEntry(g.tool, key, i)}
+                onRemoveTool={() => void removeTool(g.tool)}
               />
-              <Button size="sm" variant="outline" className="h-[30px]" onClick={addTool} disabled={!newTool.trim()}>
-                Add
-              </Button>
-            </div>
+            ))}
 
-            <div className="ml-auto flex items-center gap-2">
-              <Button size="sm" variant="outline" className="h-[30px]" onClick={() => void send(true)} disabled={busy}>
-                Validate
-              </Button>
-              <Button size="sm" className="h-[30px]" onClick={() => void send(false)} disabled={busy || !dirty}>
-                {busy ? "…" : "Save"}
-              </Button>
-            </div>
+            {doc.editable && (
+              <Panel title="Add a tool" className="border-dashed">
+                <div className="flex flex-col gap-3 px-[18px] py-4">
+                  <p className="text-muted-foreground text-[12.5px]">
+                    These start with reading allowed and changes asking you first. The name has to match an upstream
+                    in grenz.yaml.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {TOOL_PRESETS.filter((p) => !grants.some((g) => g.tool === p.tool)).map((p) => (
+                      <Button key={p.tool} type="button" variant="outline" size="sm" onClick={() => addPreset(p)}>
+                        <Plus /> {p.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <form
+                    className="flex gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addTool();
+                    }}
+                  >
+                    <Input
+                      value={newTool}
+                      onChange={(e) => setNewTool(e.target.value)}
+                      placeholder="Another tool"
+                      aria-label="Tool name"
+                      className="h-8 text-[13px]"
+                    />
+                    <Button type="submit" variant="outline" className="h-8" disabled={!newTool.trim()}>
+                      Add
+                    </Button>
+                  </form>
+                </div>
+              </Panel>
+            )}
           </div>
 
-          {msg && (
-            <div
-              className={cn(
-                "rounded-lg border px-3.5 py-2.5 text-[12.5px]",
-                msg.kind === "ok" && "border-allow/30 bg-allow/10 text-allow-foreground",
-                msg.kind === "err" && "border-deny/30 bg-deny/10 text-deny-foreground",
-                msg.kind === "info" && "bg-muted text-muted-foreground",
-              )}
-            >
-              {msg.text}
-            </div>
-          )}
-
-          {grants.length === 0 ? (
-            <Card className="items-center gap-2 py-10 text-center">
-              <div className="text-[14.5px] font-medium">No policy yet</div>
-              <p className="text-muted-foreground max-w-[56ch] text-[13px]">
-                Start from a tool Grenz knows — reads allowed, irreversible actions gated behind your
-                approval. Everything else is denied by default. Tune it, then Save.
-              </p>
-              <div className="mt-2 flex flex-wrap justify-center gap-2">
-                {PRESETS.map((p) => (
-                  <Button key={p.tool} type="button" variant="outline" onClick={() => addPreset(p)}>
-                    <Plus className="size-4" />
-                    {p.label}
-                  </Button>
-                ))}
-              </div>
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-              {grants.map((g) => (
-                <Card key={g.tool} className="min-w-0 gap-0 overflow-hidden py-0">
-                  <CardHeader className="items-center border-b px-[18px] py-3">
-                    <CardTitle className="truncate font-mono text-[13.5px]">{g.tool}</CardTitle>
-                    <CardAction>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-[26px]"
-                        onClick={() => void removeTool(g.tool)}
-                        aria-label={`Remove ${g.tool}`}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </CardAction>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-4 px-[18px] py-4">
-                    {LISTS.map(({ key, label, placeholder, labelClass, chipClass }) => {
-                      // Offer the adapter's real action names as click-to-add
-                      // chips — only the ones not already used in any list, so
-                      // the same action never lands in two buckets.
-                      const vocab = SUGGESTED[g.tool] ?? [];
-                      const used = new Set(
-                        [...g.allow, ...g.require_approval, ...g.deny].filter(
-                          (e): e is string => typeof e === "string",
-                        ),
-                      );
-                      const picks = vocab.filter((s) => !used.has(s)).slice(0, 5);
-                      return (
-                        <div key={key} className="flex flex-col gap-2">
-                          <div className={cn("text-[11.5px] font-medium", labelClass)}>{label}</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {g[key].length === 0 && (
-                              <span className="text-muted-foreground text-[12px]">—</span>
-                            )}
-                            {g[key].map((e, i) =>
-                              isScoped(e) ? (
-                                <span
-                                  key={`s${i}`}
-                                  title="target-scoped — edit in YAML"
-                                  className="bg-muted text-muted-foreground inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11.5px]"
-                                >
-                                  {scopedLabel(e)}
-                                  <span className="text-[10px] tracking-wide uppercase opacity-70">
-                                    scoped
-                                  </span>
-                                </span>
-                              ) : (
-                                <span
-                                  key={`e${i}`}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-md border py-0.5 pr-1 pl-2 font-mono text-[11.5px]",
-                                    chipClass,
-                                  )}
-                                >
-                                  {e}
-                                  <button
-                                    type="button"
-                                    onClick={() => removeEntry(g.tool, key, i)}
-                                    aria-label={`Remove ${e}`}
-                                    className="hover:bg-foreground/10 rounded-sm p-0.5"
-                                  >
-                                    <X className="size-3" />
-                                  </button>
-                                </span>
-                              ),
-                            )}
-                          </div>
-                          <Input
-                            placeholder={placeholder}
-                            onKeyDown={(ev) => {
-                              if (ev.key === "Enter") {
-                                addPattern(g.tool, key, (ev.target as HTMLInputElement).value);
-                                (ev.target as HTMLInputElement).value = "";
-                              }
-                            }}
-                            aria-label={`Add ${label} pattern to ${g.tool}`}
-                            className="h-[30px] font-mono text-[12px]"
-                          />
-                          {picks.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {picks.map((s) => (
-                                <button
-                                  key={s}
-                                  type="button"
-                                  onClick={() => addPattern(g.tool, key, s)}
-                                  title={`Add ${s} to ${label}`}
-                                  className="border-border text-muted-foreground hover:bg-accent hover:text-foreground inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 font-mono text-[11px]"
-                                >
-                                  <Plus className="size-2.5" />
-                                  {s}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-
-          {(doc.advancedSections?.length ?? 0) > 0 && (
+          {doc.advancedSections.length > 0 && (
             <p className="text-muted-foreground text-[12.5px]">
-              Preserved as-is (edit in <code className="font-mono">policy.yaml</code>):{" "}
-              {doc.advancedSections.join(", ")}. Saving here keeps these — and your comments —
-              untouched.
+              Your policy.yaml also sets {doc.advancedSections.join(", ")}. Those are edited in the file, and saving
+              here leaves them and your comments alone.
             </p>
           )}
         </>
       )}
+      <SaveBar dirty={dirty} busy={busy} msg={msg} onSave={() => void save()} onDiscard={undo} />
       {modalNode}
-    </div>
+    </Page>
+  );
+}
+
+function ToolRules({
+  grant: g,
+  editable,
+  onAdd,
+  onRemove,
+  onRemoveTool,
+}: {
+  grant: EditorGrant;
+  editable: boolean;
+  onAdd: (key: ListKey, value: string) => void;
+  onRemove: (key: ListKey, index: number) => void;
+  onRemoveTool: () => void;
+}) {
+  const used = new Set([...g.allow, ...g.require_approval, ...g.deny].filter((e) => typeof e === "string"));
+  const unused = (SUGGESTED_ACTIONS[g.tool] ?? []).filter((s) => !used.has(s));
+
+  return (
+    <Panel
+      title={<span className="font-mono text-[13.5px]">{g.tool}</span>}
+      action={
+        editable && (
+          <Button variant="ghost" size="sm" className="text-muted-foreground -my-1 -mr-2" onClick={onRemoveTool}>
+            Remove<span className="sr-only"> {g.tool}</span>
+          </Button>
+        )
+      }
+    >
+      {LISTS.map(({ key, label, labelClass, chipClass }) => (
+        <section key={key} aria-label={label} className="border-border-soft border-b px-[18px] py-3.5 last:border-b-0">
+          <h3 className={cn("text-[12.5px] font-medium", labelClass)}>{label}</h3>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {g[key].length === 0 && <span className="text-muted-foreground text-[12.5px]">Nothing</span>}
+            {g[key].map((e, i) => (
+              <span
+                key={isScoped(e) ? `s${i}` : e}
+                title={isScoped(e) ? "Carries a target, message or schedule. Edit it in policy.yaml." : undefined}
+                className={cn(
+                  "inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[12px]",
+                  editable && !isScoped(e) && "py-0 pr-0",
+                  chipClass,
+                )}
+              >
+                {isScoped(e) ? (
+                  <span className="min-w-0 break-words">
+                    <Lock aria-label="Edited in policy.yaml" className="mr-1 inline size-3 -translate-y-px opacity-60" />
+                    {scoped(e).action}
+                    {scoped(e).targets && (
+                      <span className="text-muted-foreground"> on {scoped(e).targets}</span>
+                    )}
+                  </span>
+                ) : (
+                  <>
+                    {e}
+                    {editable && (
+                      <button
+                        type="button"
+                        onClick={() => onRemove(key, i)}
+                        aria-label={`Remove ${e} from ${label}`}
+                        className="hover:bg-foreground/10 focus-visible:ring-ring/50 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-2"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    )}
+                  </>
+                )}
+              </span>
+            ))}
+          </div>
+          {editable && <AddRule tool={g.tool} list={label} options={unused} onAdd={(v) => onAdd(key, v)} />}
+        </section>
+      ))}
+    </Panel>
+  );
+}
+
+const ACTION = /^(\*|[^\s:]+:\S+)$/;
+
+/** Type an action, or pick one the tool really has. */
+function AddRule({
+  tool,
+  list,
+  options,
+  onAdd,
+}: {
+  tool: string;
+  list: string;
+  options: readonly string[];
+  onAdd: (value: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const id = useId();
+  return (
+    <form
+      className="mt-2.5 flex flex-wrap gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const action = value.trim();
+        if (!ACTION.test(action)) {
+          setInvalid(true);
+          return;
+        }
+        onAdd(action);
+        setValue("");
+      }}
+    >
+      <Input
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setInvalid(false);
+        }}
+        aria-invalid={invalid}
+        list={options.length > 0 ? id : undefined}
+        placeholder="Add an action"
+        aria-label={`Add an action to ${list} for ${tool}`}
+        className="h-[30px] flex-1 font-mono text-[12px] placeholder:font-sans"
+      />
+      {options.length > 0 && (
+        <datalist id={id}>
+          {options.map((o) => (
+            <option key={o} value={o} />
+          ))}
+        </datalist>
+      )}
+      <Button type="submit" size="sm" variant="outline" className="h-[30px]" disabled={!value.trim()}>
+        Add
+      </Button>
+      {invalid && (
+        <p role="alert" className="text-deny-foreground basis-full text-[12.5px]">
+          An action looks like pr:merge, pr:* or *, with no spaces.
+        </p>
+      )}
+    </form>
   );
 }

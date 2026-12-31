@@ -12,6 +12,7 @@ import { ensureAdminToken } from "../admin/token.ts";
 import { generateToken, hashToken } from "../util/token.ts";
 import { buildSafeDefaults, renderPolicyYaml, type Preference } from "../policy/safe-defaults.ts";
 import { renderProtectOutcome } from "../wrap/protect-outcome.ts";
+import { ensureHomeGitignore, warnIfHomeInRepo } from "./init.ts";
 import { flagBool, flagString, homeFlag, type ParsedArgs } from "./args.ts";
 
 interface Preset {
@@ -87,9 +88,11 @@ export async function runProtect(args: ParsedArgs): Promise<number> {
 
   if ((await Bun.file(paths.config).exists()) && !flagBool(args, "force")) {
     process.stdout.write(
-      `  ${paths.home} is already set up. Point your agent at ` +
-        `http://${LISTEN.host}:${LISTEN.port}/u/${tool}, or run \`grenz status\`.\n` +
-        `  Re-run with --force to regenerate the config + safe-defaults policy.\n`,
+      `  ${paths.home} is already set up. Nothing was changed, and no token was stored.\n` +
+        `  Point your agent at http://${LISTEN.host}:${LISTEN.port}/u/${tool}, or run \`grenz status\`.\n` +
+        `  To replace the ${tool} token:  printf %s "$${preset.env}" | grenz vault set ${preset.credential}\n` +
+        `  To start over, re-run with --force. That mints a new GRENZ_TOKEN and replaces\n` +
+        `  grenz.yaml and policy.yaml, including any edits you made to them.\n`,
     );
     return 0;
   }
@@ -105,6 +108,7 @@ export async function runProtect(args: ParsedArgs): Promise<number> {
   }
 
   process.stdout.write("\n" + (await applyProtect({ paths, tool, preset, preference, secret })) + "\n");
+  warnIfHomeInRepo(paths.home);
   return 0;
 }
 
@@ -128,6 +132,7 @@ export async function applyProtect(input: ProtectInput): Promise<string> {
   const agent = input.agent ?? DEFAULT_AGENT;
 
   await mkdir(paths.home, { recursive: true });
+  await ensureHomeGitignore(paths);
   if (!(await Bun.file(paths.identity).exists())) {
     const { identity } = await AgeFileCredentialStore.generateIdentity();
     await Bun.write(paths.identity, `${identity}\n`);

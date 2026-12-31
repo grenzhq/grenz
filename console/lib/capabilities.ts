@@ -61,10 +61,10 @@ export interface Capability {
 }
 
 export const GROUPS: ReadonlyArray<{ id: CapGroup; title: string; note: string }> = [
-  { id: "code", title: "Your code", note: "reading and building, all on this machine" },
-  { id: "git", title: "Git and GitHub", note: "split by whether the work leaves your machine" },
-  { id: "machine", title: "Your machine", note: "outside the project, or outside this computer" },
-  { id: "never", title: "Never", note: "refused outright — a temporary grant cannot reopen these" },
+  { id: "code", title: "Your code", note: "Reading and building, all on this machine." },
+  { id: "git", title: "Git and GitHub", note: "Split by whether the work leaves your machine." },
+  { id: "machine", title: "Your machine", note: "Outside the project, or outside this computer." },
+  { id: "never", title: "Dangerous", note: "Best left blocked. These can undo everything else on this page." },
 ];
 
 /**
@@ -84,7 +84,7 @@ export const BASH_CAPABILITIES: readonly Capability[] = [
     name: "Read and search files",
     description: "Open, list and search files.",
     binaries: [
-      "cat", "ls", "head", "tail", "grep", "rg", "find", "wc", "sed", "diff",
+      "cat", "ls", "head", "tail", "grep", "rg", "wc", "diff",
       "du", "sort", "uniq", "cut", "tr", "jq", "shasum", "which", "date",
       "pgrep", "true",
       // `echo` and `printf` are deliberately NOT here. They look like reads and
@@ -92,6 +92,17 @@ export const BASH_CAPABILITIES: readonly Capability[] = [
       // capability would let `echo … > /etc/passwd` inherit a read grant. They
       // stay unnamed, which surfaces them for a deliberate decision.
     ],
+  },
+  {
+    id: "find-sed",
+    defaultState: "ask",
+    group: "code",
+    // Apart from the reads above because one flag turns either into something
+    // else: `find . -delete`, `find -exec sh`, `sed -i`. A read grant must not
+    // carry those along, and arguments cannot be denied reliably.
+    name: "Use find and sed",
+    description: "Mostly searching, but `find -delete` and `sed -i` change files.",
+    binaries: ["find", "sed"],
   },
   {
     id: "build",
@@ -128,7 +139,7 @@ export const BASH_CAPABILITIES: readonly Capability[] = [
     group: "git",
     name: "Publish and rewrite history",
     description:
-      "Push, reset, rebase, clean — changes other people can see, or work you cannot get back.",
+      "Push, reset, rebase, clean: changes others can see, or work you cannot get back.",
     prefixes: ["git push", "git reset", "git rebase", "git clean", "git filter-branch"],
   },
   {
@@ -138,8 +149,13 @@ export const BASH_CAPABILITIES: readonly Capability[] = [
     name: "Read and open pull requests",
     description: "View, list, create, comment, check CI.",
     prefixes: [
-      "gh auth", "gh pr view", "gh pr list", "gh pr create", "gh pr edit",
-      "gh pr checks", "gh pr diff", "gh issue", "gh run", "gh api",
+      // Named one by one. `gh api` can delete a repository and `gh auth token`
+      // prints your real token, so neither may ride in on a broad prefix here.
+      "gh auth status", "gh pr view", "gh pr list", "gh pr status", "gh pr create",
+      "gh pr edit", "gh pr comment", "gh pr ready", "gh pr checkout", "gh pr checks",
+      "gh pr diff", "gh issue view", "gh issue list", "gh issue create",
+      "gh issue edit", "gh issue comment", "gh run view", "gh run list",
+      "gh run watch", "gh repo view",
     ],
   },
   {
@@ -147,8 +163,13 @@ export const BASH_CAPABILITIES: readonly Capability[] = [
     defaultState: "ask",
     group: "git",
     name: "Merge PRs and change repositories",
-    description: "Merge, rename, delete, change settings.",
-    prefixes: ["gh pr merge", "gh pr close", "gh repo", "gh release", "gh secret"],
+    description: "Merge, approve, delete, change settings, or call the GitHub API directly.",
+    prefixes: [
+      "gh pr merge", "gh pr close", "gh pr review", "gh issue close", "gh issue delete",
+      "gh run rerun", "gh run cancel", "gh run delete", "gh workflow", "gh release",
+      "gh secret", "gh variable", "gh api", "gh repo edit", "gh repo create",
+      "gh repo delete", "gh repo rename", "gh repo archive",
+    ],
   },
   {
     id: "files",
@@ -179,7 +200,7 @@ export const BASH_CAPABILITIES: readonly Capability[] = [
   {
     id: "admin",
     whenFlagged:
-      "Anything run this way can change your whole machine — including undoing Grenz itself. There is no safe narrow version of this one.",
+      "Anything run this way can change your whole machine, and can undo Grenz itself. There is no safe narrow version of this one.",
     defaultState: "block",
     group: "never",
     name: "Administrator access",
@@ -519,14 +540,20 @@ export function losesScope(row: CapabilityRow, state: CapState): boolean {
  * gap between what someone meant and what they wrote.
  */
 const SENSITIVE_HINTS: readonly string[] = [
-  "/.ssh", "/.aws", "/.gnupg", "/.netrc", "/.docker/config", "/.kube",
-  "id_rsa", "id_ed25519", "id_ecdsa", ".env", "credentials", "/etc/passwd",
-  "/etc/shadow", "/etc/sudoers", ".pem", ".p12", "token", "secret",
+  "/.ssh", "/.aws", "/.gnupg", "/.netrc", "/.docker/config", "/.kube", "/.grenz",
+  "id_rsa", "id_ed25519", "id_ecdsa", "/etc/passwd", "/etc/shadow", "/etc/sudoers",
+  ".pem", ".p12",
 ];
+
+/** Words that are only alarming as a file's own name. `rg refreshToken src` and
+ *  `cat src/auth/token.ts` are ordinary work, and flagging them would teach
+ *  people to wave the real one through. */
+const SENSITIVE_FILE =
+  /(^|[\s/"'=@<.])(\.env(\.(local|production|prod|staging|development))?|credentials?|secrets?|tokens?)(\.(json|ya?ml|toml|txt|key|age|ini))?(?=$|[\s"'/)])/;
 
 export function touchesSensitivePath(target: string): boolean {
   const t = target.toLowerCase();
-  return SENSITIVE_HINTS.some((h) => t.includes(h));
+  return SENSITIVE_HINTS.some((h) => t.includes(h)) || SENSITIVE_FILE.test(t);
 }
 
 /** Which capability owns a single request. Used to read a request LOG as

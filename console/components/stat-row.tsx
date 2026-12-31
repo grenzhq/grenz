@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,7 +13,7 @@ export function StatRow({ children, className }: { children: React.ReactNode; cl
   return (
     <div
       className={cn(
-        "bg-border grid grid-cols-1 gap-px overflow-hidden rounded-xl border sm:grid-cols-2 lg:grid-cols-4",
+        "bg-border grid grid-cols-2 gap-px overflow-hidden rounded-xl border lg:grid-cols-4",
         className,
       )}
     >
@@ -20,33 +22,41 @@ export function StatRow({ children, className }: { children: React.ReactNode; cl
   );
 }
 
+/** One number and what it means. It links to the rows behind it, because the
+ *  next question after "58 denied" is always "which ones?" */
 export function Stat({
   label,
   value,
   valueClassName,
-  suffix,
   footer,
+  href,
 }: {
   label: string;
-  value: React.ReactNode;
+  /** Null while the first read is still out. */
+  value: React.ReactNode | null;
   valueClassName?: string;
-  suffix?: React.ReactNode;
   footer: React.ReactNode;
+  href: string;
 }) {
   return (
-    <div className="bg-card flex flex-col">
-      <div className="flex-1 px-[18px] pt-4 pb-3.5">
-        <div className="text-muted-foreground text-[12.5px]">{label}</div>
-        <div className="mt-1.5 flex items-baseline gap-2.5">
-          <span className={cn("text-[32px] leading-none font-semibold tracking-tight", valueClassName)}>
-            {value}
-          </span>
-          {suffix && <span className="text-muted-foreground text-[12.5px]">{suffix}</span>}
-        </div>
-      </div>
-      <div className="bg-card-inset flex items-center gap-1.5 border-t px-[18px] py-2.5 text-xs">
-        {footer}
-      </div>
-    </div>
+    <Link
+      href={href}
+      className="bg-card hover:bg-card-inset focus-visible:ring-ring/50 flex min-w-0 flex-col px-[18px] py-4 outline-none transition-colors focus-visible:ring-3 focus-visible:ring-inset"
+    >
+      <span className="text-muted-foreground text-[12.5px]">{label}</span>
+      {value === null ? (
+        <Skeleton className="mt-2 h-7 w-20" />
+      ) : (
+        <span
+          className={cn(
+            "mt-1.5 text-[30px] leading-none font-semibold tracking-tight tabular-nums",
+            valueClassName,
+          )}
+        >
+          {value}
+        </span>
+      )}
+      <span className="text-muted-foreground mt-2.5 min-h-4 text-xs">{value === null ? "" : footer}</span>
+    </Link>
   );
 }

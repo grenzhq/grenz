@@ -31,8 +31,11 @@ const GITHUB: Readonly<Record<string, ActionClass>> = {
   "pr:update": "sensitive",
   "repo:write": "sensitive", // contents-API file writes; git push isn't proxied
   "pr:merge": "destructive",
+  "pr:approve": "destructive", // counts as YOUR review under branch protection
+  "admin:write": "destructive", // visibility, access, keys, webhooks, branch rules
+  "data:delete": "destructive", // branches, force-pushed commits, releases, comments
   "repo:delete": "destructive",
-  "actions:write": "destructive", // CI config = lateral movement
+  "actions:write": "destructive", // CI config, triggers and results = lateral movement
   "api:write": "destructive", // coarse fallback for any unmapped write
 };
 

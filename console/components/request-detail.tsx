@@ -1,115 +1,98 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, MousePointerClick, X } from "lucide-react";
+import { ListFilter, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ActionName } from "@/components/action-name";
 import { DecisionBadge } from "@/components/decision-badge";
+import { describeAction } from "@/lib/actions";
+import { reasonText } from "@/lib/reasons";
 import type { RequestRow } from "@/lib/types";
-
-const DECISION_LABEL: Record<RequestRow["decision"], string> = {
-  allow: "Allowed",
-  deny: "Denied",
-  require_approval: "Held for approval",
-};
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
-      <span className="text-muted-foreground w-[92px] shrink-0 text-xs">{label}</span>
-      <span className="min-w-0 flex-1 text-[12.5px]">{children}</span>
+      <dt className="text-muted-foreground w-[84px] shrink-0">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words">{children}</dd>
     </div>
   );
 }
 
+function outcome(req: RequestRow): string {
+  if (!req.forwarded) return req.tool === "bash" && req.decision === "allow" ? "Left to the agent to run" : "Never left the proxy";
+  return req.status === null ? "Sent on" : `Sent on, and the tool answered ${req.status}`;
+}
+
 /**
- * One decision in full, plus the two things you'd actually do about it: change
- * the rule, or act on the agent. It sits beside the table rather than over it,
- * so comparing the selected row with the ones around it stays possible.
+ * One decision in full, plus the things you'd actually do about it: find the
+ * others like it, change the rule, or act on the agent.
  */
-export function RequestDetail({ req, onClose }: { req: RequestRow | null; onClose: () => void }) {
-  if (!req) {
-    return (
-      <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
-        <MousePointerClick className="size-5 opacity-60" />
-        <p className="max-w-[26ch] text-[12.5px]">
-          Pick a request to see what the policy said about it.
-        </p>
-      </div>
-    );
-  }
+export function RequestDetail({
+  req,
+  onClose,
+  onFilter,
+}: {
+  req: RequestRow | null;
+  onClose: () => void;
+  onFilter: (query: string) => void;
+}) {
+  if (!req) return null;
 
   const when = new Date(req.ts).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" });
-  const result = req.forwarded ? `forwarded · ${req.status ?? "—"}` : "blocked at the door";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2.5 border-b px-[18px] py-3.5">
-        <span className="truncate font-mono text-[13.5px] font-medium">
-          {req.tool}:{req.action}
-        </span>
-        <DecisionBadge decision={req.decision}>{DECISION_LABEL[req.decision]}</DecisionBadge>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="ml-auto size-[26px] shrink-0"
-          onClick={onClose}
-          aria-label="Close detail panel"
-        >
+      <div className="flex items-center gap-2.5 border-b px-[18px] py-3">
+        <DecisionBadge decision={req.decision} />
+        {req.shadow && <span className="text-held-foreground text-[12px]">not enforced (shadow mode)</span>}
+        <Button variant="ghost" size="icon-sm" className="-mr-1.5 ml-auto shrink-0" onClick={onClose} aria-label="Close">
           <X className="size-3.5" />
         </Button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="border-border-soft border-b px-[18px] py-3.5">
-          <div className="text-muted-foreground text-[11.5px] font-medium">Target as written</div>
-          <pre className="bg-card-inset mt-2 rounded-lg border px-3 py-2.5 font-mono text-[11.5px] leading-relaxed break-all whitespace-pre-wrap">
-            {req.target || "—"}
+        <div className="border-border-soft border-b px-[18px] py-4">
+          <p className="text-[14px] leading-snug">
+            <span className="font-semibold">{req.agentId === "-" ? "An unknown caller" : req.agentId}</span>
+            {req.action === "-" ? " made a request" : ` tried to ${describeAction(req.action).phrase}`}
+          </p>
+          <pre className="bg-card-inset mt-3 rounded-md border px-3 py-2.5 font-mono text-[12px] leading-relaxed break-all whitespace-pre-wrap">
+            {req.target || "No target recorded"}
           </pre>
+          <p className="text-muted-foreground mt-3 text-[13px]">{reasonText(req.reason).long}</p>
         </div>
 
-        <div className="border-border-soft flex flex-col gap-2.5 border-b px-[18px] py-3.5">
-          <Field label="Agent">{req.agentId}</Field>
-          <Field label="Tool">
-            <span className="font-mono">{req.tool}</span>
+        <dl className="border-border-soft flex flex-col gap-2.5 border-b px-[18px] py-4 text-[12.5px]">
+          <Field label="Action">
+            <ActionName tool={req.tool} action={req.action} />
           </Field>
-          {req.upstream && (
-            <Field label="Upstream">
-              <span className="font-mono">{req.upstream}</span>
-            </Field>
-          )}
-          {req.method && (
-            <Field label="Method">
-              <span className="font-mono">{req.method}</span>
-            </Field>
-          )}
-          <Field label="Reason code">
+          <Field label="Method">
+            <span className="font-mono">{req.method}</span>
+          </Field>
+          <Field label="Outcome">{outcome(req)}</Field>
+          <Field label="Reason">
             <span className="font-mono">{req.reason}</span>
           </Field>
-          <Field label="Result">
-            <span className="font-mono">{result}</span>
-          </Field>
+          {req.delegationId && (
+            <Field label="Sub-agent">
+              <span className="font-mono">{req.delegationId}</span>
+            </Field>
+          )}
           <Field label="When">{when}</Field>
-        </div>
+        </dl>
 
-        <div className="flex flex-col gap-1 px-[18px] py-3.5">
-          <div className="text-muted-foreground text-[11.5px] font-medium">Act on this</div>
-          <Link
-            href="/policy"
-            className="text-primary hover:bg-accent -mx-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] font-medium"
-          >
-            Change the rule for{" "}
-            <span className="font-mono">
-              {req.tool}:{req.action}
-            </span>
-            <ArrowRight className="size-3.5" />
-          </Link>
-          <Link
-            href="/access"
-            className="text-primary hover:bg-accent -mx-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] font-medium"
-          >
-            Manage <span className="font-mono">{req.agentId}</span>
-            <ArrowRight className="size-3.5" />
-          </Link>
+        <div className="flex flex-col items-start gap-0.5 px-[10px] py-3">
+          <Button variant="ghost" size="sm" onClick={() => onFilter(`${req.tool}:${req.action}`)}>
+            <ListFilter /> Show others like this
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href={req.tool === "bash" ? "/permissions" : "/policy"}>
+              {req.tool === "bash" ? "Change permissions" : "Change the rules"}
+            </Link>
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/access">Cut off or widen this agent</Link>
+          </Button>
         </div>
       </div>
     </div>

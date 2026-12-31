@@ -52,7 +52,7 @@ const WHY: Record<FlagReason, string> = {
   "never-group":
     "There is no safe narrow version of this one: anything run this way can change the whole machine, and can undo Grenz itself.",
   "sensitive-path":
-    "Your agent can read anything your user account can, not only this project — including keys and credentials. Most people narrow this.",
+    "Your agent can read anything your user account can, not only this project. That includes keys and credentials.",
   "off-machine":
     "This is how work, and data, leaves this computer. Worth a deliberate answer rather than a default.",
 };
@@ -74,7 +74,8 @@ function routineWhy(cap: Capability, count: number): string {
 /**
  * Group a request log by capability and propose a state for each.
  *
- * `requests` is the log newest-first, as the admin API returns it.
+ * `requests` is the log newest-first, as the admin API returns it. Only shell
+ * commands are read: calls to GitHub and the rest are governed under Rules.
  */
 export function buildReview(
   requests: readonly RequestRow[],
@@ -83,7 +84,8 @@ export function buildReview(
   const byCap = new Map<string, { cap: Capability; targets: string[]; count: number; lastSeen: number }>();
   let unrecognized = 0;
 
-  for (const r of requests) {
+  const commands = requests.filter((r) => r.tool === "bash");
+  for (const r of commands) {
     // The log splits an action into tool + action; the catalogue keys on the
     // action alone (`exec:git`), which is what the policy writes too.
     const cap = capabilityFor(r.action, r.target ?? "", catalogue);
@@ -122,7 +124,7 @@ export function buildReview(
   return {
     flagged: items.filter((i) => i.flag !== null).sort((a, b) => rank(a) - rank(b)),
     routine: items.filter((i) => i.flag === null).sort((a, b) => b.count - a.count),
-    total: requests.length,
+    total: commands.length,
     unrecognized,
   };
 }

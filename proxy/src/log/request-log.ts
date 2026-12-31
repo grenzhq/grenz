@@ -381,11 +381,16 @@ export class RequestLog {
   }
 
   /** Most recent entries, newest first. For the CLI/console surface. */
-  recent(limit: number): LogEntry[] {
+  /** Newest first, each with its rowid. `before` pages back: pass the smallest
+   *  id already held to get the entries older than it. */
+  recent(limit: number, before: number = Number.MAX_SAFE_INTEGER): Array<LogEntry & { id: number }> {
     const rows = this.db
-      .query<Row, [number]>(`SELECT * FROM requests ORDER BY id DESC LIMIT ?`)
-      .all(limit);
+      .query<Row & { id: number }, [number, number]>(
+        `SELECT * FROM requests WHERE id < ? ORDER BY id DESC LIMIT ?`,
+      )
+      .all(before, limit);
     return rows.map((r) => ({
+      id: r.id,
       ts: r.ts,
       agentId: r.agent_id,
       upstream: r.upstream,
@@ -401,6 +406,33 @@ export class RequestLog {
       shadow: r.shadow === 1,
       delegationId: r.delegation_id ?? null,
     }));
+  }
+
+  /**
+   * Decision counts per clock hour from the hour containing `sinceTs` to the one
+   * containing `nowTs`, with empty hours present as zeros. Counted here rather
+   * than from `recent()`, which holds only the last few minutes on a busy proxy.
+   * `approved` is the part of the allows a human (or a remembered answer) let
+   * through, so `allow + approved + deny` is every settled row, once.
+   */
+  hourly(sinceTs: number, nowTs: number): Array<{ t: number; allow: number; approved: number; deny: number }> {
+    const HOUR = 3_600_000;
+    const rows = this.db
+      .query<{ h: number; allow: number; approved: number; deny: number }, [number]>(
+        `SELECT ts / ${HOUR} AS h,
+           SUM(decision = 'allow' AND reason NOT IN ('approval_granted', 'approval_remembered_grant')) AS allow,
+           SUM(decision = 'allow' AND reason IN ('approval_granted', 'approval_remembered_grant')) AS approved,
+           SUM(decision <> 'allow') AS deny
+         FROM requests WHERE ts >= ? GROUP BY h`,
+      )
+      .all(sinceTs);
+    const byHour = new Map(rows.map((r) => [r.h, r]));
+    const out: Array<{ t: number; allow: number; approved: number; deny: number }> = [];
+    for (let h = Math.floor(sinceTs / HOUR); h <= Math.floor(nowTs / HOUR); h++) {
+      const r = byHour.get(h);
+      out.push({ t: h * HOUR, allow: r?.allow ?? 0, approved: r?.approved ?? 0, deny: r?.deny ?? 0 });
+    }
+    return out;
   }
 
   /**

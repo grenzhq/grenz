@@ -2,140 +2,120 @@
 
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConsole } from "@/components/console-data";
 import { DecisionBadge } from "@/components/decision-badge";
-import { EmptyNote, PageHeader } from "@/components/page-header";
-import { severityTone } from "@/lib/format";
+import { EmptyNote, Page, PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { duration, formatCount, percent, severityTone } from "@/lib/format";
+import type { Severity, UpstreamExposure } from "@/lib/types";
+
+const LEVEL: Record<Severity, string> = { low: "Low", elevated: "Elevated", high: "High" };
 
 export default function AgentsPage() {
-  const { risk, blast } = useConsole();
+  const { risk, blast, ready } = useConsole();
   const upstreams = blast?.upstreams ?? [];
   const delegations = blast?.delegations ?? [];
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
+    <Page>
       <PageHeader title="Agents">
-        Who is acting on your behalf, how far each one can reach, and what has been lent out.
-        Revoking an agent lives on <Link href="/access" className="text-primary font-medium">Access</Link>.
+        How each agent has been behaving, and how far your policy lets it reach. To cut one off, go to{" "}
+        <Link href="/access" className="text-primary font-medium hover:underline">
+          Access
+        </Link>
+        .
       </PageHeader>
 
-      <Card className="min-w-0 gap-0 overflow-hidden py-0">
-        <CardHeader className="px-[18px] py-3.5">
-          <CardTitle className="text-[14.5px]">Risk</CardTitle>
-          <CardDescription className="text-[12.5px]">
-            Scored from each agent&rsquo;s own traffic — denial rate, breadth, and what it reached for.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="border-t px-0">
-          {risk.length === 0 ? (
-            <EmptyNote>No agent has made a request yet.</EmptyNote>
-          ) : (
-            risk.map((a) => (
-              <div
-                key={a.agent}
-                className="border-border-soft flex items-center gap-3 border-b px-[18px] py-3 last:border-b-0"
-              >
-                <span className="shrink-0 font-mono text-[12.5px] font-medium">{a.agent}</span>
-                <DecisionBadge decision={severityTone(a.level)}>
-                  {a.level} · {a.score}
-                </DecisionBadge>
-                <span className="text-muted-foreground min-w-0 flex-1 truncate text-[12.5px]">
-                  {a.reasons.join(" · ") || "no findings"}
-                </span>
-                <span className="text-muted-foreground shrink-0 font-mono text-[11.5px]">
-                  {a.deny}/{a.total} denied
-                </span>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+      <Panel title="Risk" description="From each agent's own recent traffic: how often it is refused, and for how many different things.">
+        {risk.length === 0 ? (
+          <EmptyNote>{ready ? "No agent has made a request yet." : "Loading"}</EmptyNote>
+        ) : (
+          risk.map((a) => (
+            <Link
+              key={a.agent}
+              href={`/requests?agent=${encodeURIComponent(a.agent)}&decision=deny`}
+              className="border-border-soft hover:bg-muted/50 focus-visible:bg-muted/60 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-[18px] py-3 text-[13px] outline-none last:border-b-0"
+            >
+              <span className="min-w-[120px] font-medium">{a.agent}</span>
+              <span className="w-[96px]">
+                <DecisionBadge decision={severityTone(a.level)}>{LEVEL[a.level]}</DecisionBadge>
+              </span>
+              <span className="text-muted-foreground ml-auto tabular-nums">
+                {formatCount(a.deny)} of {formatCount(a.total)} refused ({percent(a.deny, a.total)})
+              </span>
+            </Link>
+          ))
+        )}
+      </Panel>
 
-      <Card className="min-w-0 gap-0 overflow-hidden py-0">
-        <CardHeader className="px-[18px] py-3.5">
-          <CardTitle className="text-[14.5px]">Blast radius</CardTitle>
-          <CardDescription className="text-[12.5px]">
-            What a grant actually reaches once the patterns are expanded.
-          </CardDescription>
-          {blast && (
-            <CardAction>
-              <DecisionBadge decision={severityTone(blast.severity)}>{blast.severity}</DecisionBadge>
-            </CardAction>
-          )}
-        </CardHeader>
-        <CardContent className="border-t px-0">
-          {upstreams.length === 0 ? (
-            <EmptyNote>No upstreams to analyze yet.</EmptyNote>
-          ) : (
-            <div className="grid grid-cols-1 gap-px md:grid-cols-2 lg:grid-cols-3">
-              {upstreams.map((u) => (
-                <div key={u.upstream} className="flex flex-col gap-2 px-[18px] py-3.5">
-                  <div className="flex items-baseline gap-2">
-                    <span className="truncate font-mono text-[12.5px] font-medium">{u.upstream}</span>
-                    <span className="text-muted-foreground text-[11.5px]">{u.type}</span>
-                  </div>
-                  {u.enumerable ? (
-                    <>
-                      <div className="flex flex-wrap gap-1.5">
-                        <DecisionBadge decision="allow">{u.autoAllow.length} auto-allow</DecisionBadge>
-                        <DecisionBadge decision="require_approval">
-                          {u.requiresApproval.length} approval
-                        </DecisionBadge>
-                      </div>
-                      {u.broadGrants.map((bg) => (
-                        <div
-                          key={bg.pattern}
-                          className="text-deny-foreground flex gap-2 text-[11.5px]"
-                        >
-                          <AlertTriangle className="mt-px size-3.5 shrink-0" />
-                          <span className="min-w-0">
-                            <span className="font-mono">{bg.pattern}</span> reaches{" "}
-                            {bg.matches.join(", ")}
-                          </span>
-                        </div>
-                      ))}
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground text-[11.5px]">
-                      not enumerable — raw grant patterns only
-                    </span>
-                  )}
-                </div>
-              ))}
+      <Panel
+        title="Reach"
+        description="What your policy lets every agent do with each tool."
+        action={
+          blast && (
+            <DecisionBadge decision={severityTone(blast.severity)}>{LEVEL[blast.severity]} exposure</DecisionBadge>
+          )
+        }
+      >
+        {upstreams.length === 0 ? (
+          <EmptyNote>{ready ? "No tools are connected yet." : "Loading"}</EmptyNote>
+        ) : (
+          upstreams.map((u) => <Reach key={u.upstream} u={u} />)
+        )}
+      </Panel>
+
+      {delegations.length > 0 && (
+        <Panel title="Lent out" description="Access one agent has passed to a sub-agent. Each ends on its own.">
+          {delegations.map((d) => (
+            <div
+              key={d.id}
+              className="border-border-soft flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b px-[18px] py-3 text-[13px] last:border-b-0"
+            >
+              <span className="font-medium">{d.note || "Sub-agent"}</span>
+              <span className="min-w-0 flex-1 font-mono text-[12px]">{d.actions.join(", ")}</span>
+              <span className="text-muted-foreground tabular-nums">{duration(d.expiresInSeconds)} left</span>
+              <span className="text-muted-foreground w-full font-mono text-[11.5px]">{d.id}</span>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          ))}
+        </Panel>
+      )}
+    </Page>
+  );
+}
 
-      <Card className="min-w-0 gap-0 overflow-hidden py-0">
-        <CardHeader className="px-[18px] py-3.5">
-          <CardTitle className="text-[14.5px]">Live delegations</CardTitle>
-          <CardDescription className="text-[12.5px]">
-            Authority one agent has lent another, and when it lapses.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="border-t px-0">
-          {delegations.length === 0 ? (
-            <EmptyNote>No active delegations.</EmptyNote>
-          ) : (
-            delegations.map((d) => (
-              <div
-                key={d.id}
-                className="border-border-soft flex items-center gap-3 border-b px-[18px] py-3 last:border-b-0"
-              >
-                <span className="shrink-0 font-mono text-[12.5px]">{d.id}</span>
-                <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11.5px]">
-                  [{d.actions.join(", ")}]{d.note ? ` · ${d.note}` : ""}
-                </span>
-                <span className="text-muted-foreground shrink-0 font-mono text-[11.5px]">
-                  expires in {d.expiresInSeconds}s
-                </span>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+function Reach({ u }: { u: UpstreamExposure }) {
+  const raw = u.rawPatterns;
+  return (
+    <div className="border-border-soft border-b px-[18px] py-4 last:border-b-0">
+      <h3 className="font-mono text-[13px] font-medium">{u.upstream}</h3>
+      <dl className="mt-2.5 flex flex-col gap-2 text-[12.5px]">
+        <Line label="On its own" tone="text-allow-foreground" actions={u.enumerable ? u.autoAllow : (raw?.allow ?? [])} />
+        <Line
+          label="If you agree"
+          tone="text-held-foreground"
+          actions={u.enumerable ? u.requiresApproval : (raw?.requireApproval ?? [])}
+        />
+      </dl>
+      {u.broadGrants.map((bg) => (
+        <p key={bg.pattern} className="text-deny-foreground mt-2.5 flex gap-2 text-[12.5px]">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span className="min-w-0">
+            The rule <span className="font-mono">{bg.pattern}</span> also lets it do{" "}
+            <span className="font-mono">{bg.matches.join(", ")}</span>.
+          </span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function Line({ label, tone, actions }: { label: string; tone: string; actions: readonly string[] }) {
+  return (
+    <div className="flex flex-col gap-x-4 gap-y-0.5 sm:flex-row">
+      <dt className={`${tone} w-[92px] shrink-0 font-medium`}>{label}</dt>
+      <dd className="min-w-0 flex-1 font-mono text-[12px] leading-relaxed">
+        {actions.length === 0 ? <span className="text-muted-foreground font-sans">nothing</span> : actions.join(", ")}
+      </dd>
     </div>
   );
 }

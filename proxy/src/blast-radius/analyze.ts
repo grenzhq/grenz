@@ -9,6 +9,7 @@
  * history: it is not audit evidence and keeps no record of past exposure.
  */
 import type { CompiledGrant, CompiledPolicy } from "../policy/compile.ts";
+import { MCP_TRANSPORT_ACTIONS } from "../adapters/mcp.ts";
 import { actionVocabulary } from "../adapters/vocabulary.ts";
 
 export type Severity = "low" | "elevated" | "high";
@@ -58,7 +59,7 @@ export interface DelegationLike {
 
 export interface BlastRadiusInput {
   readonly agent: string;
-  readonly upstreams: Readonly<Record<string, { readonly type: string }>>;
+  readonly upstreams: Readonly<Record<string, { readonly type: string; readonly decoy?: boolean }>>;
   readonly policy: CompiledPolicy;
   /** ALL live delegations (not pre-filtered) — filtered here by `agent`. */
   readonly delegations: readonly DelegationLike[];
@@ -66,7 +67,7 @@ export interface BlastRadiusInput {
 }
 
 const BROAD_GRANT_MIN_MATCHES = 3;
-const DESTRUCTIVE_RE = /delete|merge|:write$/;
+const DESTRUCTIVE_RE = /delete|merge|approve|:write$/;
 
 function isDestructive(action: string): boolean {
   return DESTRUCTIVE_RE.test(action);
@@ -132,6 +133,9 @@ function analyzeUpstream(upstream: string, type: string, grant: CompiledGrant | 
 
   const broadGrants: BroadGrant[] = [...byPattern.entries()]
     .filter(([, matches]) => matches.length >= BROAD_GRANT_MIN_MATCHES)
+    // `session:*` is the MCP handshake. Every client needs it and it reaches no
+    // data, so warning about it teaches people to skip the warning.
+    .filter(([, matches]) => matches.some((m) => !MCP_TRANSPORT_ACTIONS.includes(m)))
     .map(([pattern, matches]) => ({ pattern, matches: matches.slice().sort() }));
 
   return {
@@ -146,6 +150,8 @@ function analyzeUpstream(upstream: string, type: string, grant: CompiledGrant | 
 
 export function analyzeBlastRadius(input: BlastRadiusInput): BlastRadiusReport {
   const upstreams: UpstreamExposure[] = Object.entries(input.upstreams)
+    // A decoy forwards nothing, so nothing is reachable through it.
+    .filter(([, cfg]) => cfg.decoy !== true)
     .map(([name, cfg]) => analyzeUpstream(name, cfg.type, input.policy.grants.get(name)))
     .sort((a, b) => a.upstream.localeCompare(b.upstream));
 

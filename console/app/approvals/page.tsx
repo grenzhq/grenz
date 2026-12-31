@@ -1,69 +1,83 @@
 "use client";
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useConsole } from "@/components/console-data";
+import Link from "next/link";
+import { ActionName } from "@/components/action-name";
+import { useConsole, useNow } from "@/components/console-data";
 import { AwaitingYou } from "@/components/awaiting-you";
-import { EmptyNote, PageHeader } from "@/components/page-header";
+import { DecisionBadge } from "@/components/decision-badge";
+import { EmptyNote, Page, PageHeader } from "@/components/page-header";
+import { CountPill, Panel } from "@/components/panel";
+import { timeAgo } from "@/lib/format";
+import { reasonText } from "@/lib/reasons";
+
+const ANSWERED = new Set(["approval_granted", "approval_denied", "approval_expired", "approval_abandoned"]);
 
 export default function ApprovalsPage() {
-  const { approvals, summary } = useConsole();
+  const { approvals, summary, requests, ready } = useConsole();
+  const now = useNow();
   const wouldBlock = summary?.would_block ?? [];
+  const answered = requests.filter((r) => ANSWERED.has(r.reason)).slice(0, 12);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
+    <Page>
       <PageHeader title="Approvals">
-        Requests the policy holds for a human. Each expires to a denial five minutes after it
-        arrives — silence is a refusal, not a pass.
+        Requests your policy holds for a person. The agent waits while you decide, and no answer counts as no.
       </PageHeader>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Card className="border-held/30 flex min-w-0 flex-col gap-0 overflow-hidden py-0">
-          <CardHeader className="px-[18px] py-3.5">
-            <CardTitle className="flex items-center gap-2 text-[14.5px]">
-              Waiting now
-              {approvals.length > 0 && (
-                <span className="bg-held/15 text-held-foreground inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold">
-                  {approvals.length}
-                </span>
-              )}
-            </CardTitle>
-            <CardDescription className="text-[12.5px]">
-              Approving lets this one request through; it grants nothing standing.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col border-t px-0">
-            <AwaitingYou />
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <Panel
+          title={<>Waiting now <CountPill n={approvals.length} /></>}
+          description="Approving lets this one request through. The next one asks again."
+        >
+          <AwaitingYou />
+        </Panel>
 
-        <Card className="flex min-w-0 flex-col gap-0 overflow-hidden py-0">
-          <CardHeader className="px-[18px] py-3.5">
-            <CardTitle className="text-[14.5px]">Shadow would-block</CardTitle>
-            <CardDescription className="text-[12.5px]">
-              What a stricter policy would have stopped, counted but not enforced.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="border-t px-0">
-            {wouldBlock.length === 0 ? (
-              <EmptyNote>Nothing is running in shadow mode.</EmptyNote>
+        <div className="flex min-w-0 flex-col gap-4">
+          <Panel title="Settled recently">
+            {answered.length === 0 ? (
+              <EmptyNote>{ready ? "No recent answers." : "Loading"}</EmptyNote>
             ) : (
-              wouldBlock.map((w, i) => (
-                <div
-                  key={`${w.tool}-${w.action}-${i}`}
-                  className="border-border-soft flex items-center gap-3 border-b px-[18px] py-3 last:border-b-0"
-                >
-                  <span className="truncate font-mono text-[12.5px]">
-                    {w.tool}:{w.action}
-                  </span>
-                  <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[11.5px]">
-                    would-{w.decision} &times; {w.n}
+              answered.map((r) => (
+                <div key={r.id} className="border-border-soft flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-[18px] py-2.5 last:border-b-0">
+                  <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+                    <div className="truncate text-[13px]">
+                      {r.agentId} <ActionName tool={r.tool} action={r.action} className="text-[12px]" />
+                    </div>
+                    <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11.5px]" title={r.target}>
+                      {r.target}
+                    </div>
+                  </div>
+                  <DecisionBadge decision={r.decision}>{reasonText(r.reason).short}</DecisionBadge>
+                  <span className="text-muted-foreground ml-auto w-8 shrink-0 text-right text-[12px] tabular-nums">
+                    {timeAgo(r.ts, now)}
                   </span>
                 </div>
               ))
             )}
-          </CardContent>
-        </Card>
+          </Panel>
+
+          {wouldBlock.length > 0 && (
+            <Panel
+              title="Shadow mode"
+              description="Your policy would have stopped these. They went through because Grenz is only watching."
+            >
+              {wouldBlock.map((w) => (
+                <Link
+                  key={`${w.tool}-${w.action}-${w.decision}`}
+                  href={`/requests?q=${encodeURIComponent(`${w.tool}:${w.action}`)}`}
+                  className="border-border-soft hover:bg-muted/50 flex items-center gap-3 border-b px-[18px] py-2.5 text-[13px] last:border-b-0"
+                >
+                  <ActionName tool={w.tool} action={w.action} className="min-w-0 flex-1 truncate text-[12.5px]" />
+                  <span className="text-muted-foreground shrink-0">
+                    {w.decision === "deny" ? "would deny" : "would ask"}
+                  </span>
+                  <span className="w-8 shrink-0 text-right tabular-nums">{w.n}</span>
+                </Link>
+              ))}
+            </Panel>
+          )}
+        </div>
       </div>
-    </div>
+    </Page>
   );
 }

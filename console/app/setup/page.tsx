@@ -3,40 +3,43 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { StateToggle } from "@/components/state-toggle";
-import { useConsole } from "@/components/console-data";
-import { buildReview, type ReviewItem } from "@/lib/review";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useConsole, useNow } from "@/components/console-data";
+import { Notice } from "@/components/notice";
+import { EmptyNote, Page, PageHeader } from "@/components/page-header";
+import { Panel } from "@/components/panel";
+import { ExecGuardOffAlert, RemotePolicyAlert } from "@/components/policy-alerts";
+import { StateToggle, STATE_WORD } from "@/components/state-toggle";
+import { usePolicy } from "@/components/use-policy";
 import { applyCapability, type CapState, type EditorGrant } from "@/lib/capabilities";
-import { timeAgo } from "@/lib/format";
-import { cn } from "@/lib/utils";
-
-interface PolicyDoc {
-  editable: boolean;
-  grants: EditorGrant[];
-  digest: string;
-}
+import { agoPhrase, formatCount } from "@/lib/format";
+import { buildReview, type ReviewItem } from "@/lib/review";
+import type { RequestRow } from "@/lib/types";
 
 const BASH = "bash";
+/** The most the proxy returns at once. */
+const HISTORY = 500;
 
 export default function SetupPage() {
   const router = useRouter();
-  const { requests, nowTick } = useConsole();
-  const [doc, setDoc] = useState<PolicyDoc | null>(null);
+  const { problem } = useConsole();
+  const { doc, msg, busy, save } = usePolicy();
+  const [log, setLog] = useState<RequestRow[] | null>(null);
   const [choices, setChoices] = useState<Record<string, CapState>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
+  // Read once. Suggestions that moved while you were answering them would be
+  // worse than ones a minute old.
   useEffect(() => {
+    if (log !== null || problem !== null) return;
     void (async () => {
-      const res = await fetch("/api/policy", { cache: "no-store" });
-      if (res.ok) setDoc((await res.json()) as PolicyDoc);
+      const res = await fetch(`/api/requests?limit=${HISTORY}`, { cache: "no-store" }).catch(() => null);
+      if (res?.ok) setLog(((await res.json()) as { requests: RequestRow[] }).requests);
     })();
-  }, []);
+  }, [log, problem]);
 
-  const review = useMemo(() => buildReview(requests), [requests]);
+  const review = useMemo(() => buildReview(log ?? []), [log]);
 
   // The suggestions are the starting position; a click replaces one of them.
   const stateOf = (item: ReviewItem): CapState => choices[item.cap.id] ?? item.suggested;
@@ -53,213 +56,108 @@ export default function SetupPage() {
 
   const apply = async () => {
     if (!doc) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const existing = doc.grants.find((g) => g.tool === BASH);
-      let grant: EditorGrant = existing
-        ? structuredClone(existing)
-        : { tool: BASH, allow: [], require_approval: [], deny: [] };
-      for (const item of all) grant = applyCapability(grant, item.cap.id, stateOf(item));
-
-      const grants = [...doc.grants.filter((g) => g.tool !== BASH), grant];
-      const res = await fetch("/api/policy", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ grants, dryRun: false, baseDigest: doc.digest }),
-      });
-      if (!res.ok) {
-        const body = (await res.json()) as { error?: string; detail?: string };
-        setError(`${body.detail ?? body.error ?? res.status}. Nothing was written.`);
-        return;
-      }
-      router.push("/permissions");
-    } catch {
-      setError("Couldn't reach the proxy. Nothing was written.");
-    } finally {
-      setBusy(false);
-    }
+    const existing = doc.grants.find((g) => g.tool === BASH);
+    let grant: EditorGrant = existing
+      ? structuredClone(existing)
+      : { tool: BASH, allow: [], require_approval: [], deny: [] };
+    for (const item of all) grant = applyCapability(grant, item.cap.id, stateOf(item));
+    const next = existing ? doc.grants.map((g) => (g.tool === BASH ? grant : g)) : [...doc.grants, grant];
+    if (await save(next)) router.push("/permissions");
   };
 
-  const nothingYet = review.total === 0;
-
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-center p-8">
-      <div className="flex w-full max-w-[920px] flex-col gap-5">
-        <div>
-          <h1 className="text-[30px] leading-tight font-semibold tracking-tight">
-            Here is what your agent actually did.
-          </h1>
-          <p className="text-muted-foreground mt-2.5 max-w-[74ch] text-[14.5px] leading-relaxed">
-            Rather than predicting what your agent will need, decide from what it already tried.
-            Answer these once and it becomes your policy — every answer is changeable afterwards.
-          </p>
-        </div>
+    <Page>
+      <PageHeader title="Set up permissions">
+        {review.total > 0
+          ? `From the last ${formatCount(review.total)} shell commands your agent tried. Answer each once. You can change any of it later under Permissions.`
+          : "Decide what your agent may run from what it already tried."}
+      </PageHeader>
 
-        {nothingYet ? (
-          <Card className="items-center gap-2 py-12 text-center">
-            <Shield className="text-muted-foreground/60 size-5" />
-            <div className="text-[14.5px] font-medium">Nothing recorded yet.</div>
-            <p className="text-muted-foreground max-w-[54ch] text-[13px]">
-              Run your agent for a while with the proxy watching —{" "}
-              <code className="font-mono">grenz run --shadow</code> decides and records every
-              command but forwards it anyway, so nothing breaks while you gather a picture.
-            </p>
-            <Link href="/permissions" className="text-primary mt-2 text-[13px] font-medium">
-              Or set permissions by hand →
+      {doc && !doc.execGuard && <ExecGuardOffAlert />}
+      {doc && !doc.editable && <RemotePolicyAlert />}
+      <Notice msg={msg?.kind === "err" ? msg : null} />
+
+      {log === null ? (
+        <Skeleton className="h-[360px] w-full rounded-xl" />
+      ) : all.length === 0 ? (
+        <Panel title="Commands">
+          <EmptyNote>
+            <span className="text-foreground block font-medium">No shell commands recorded yet.</span>
+            <span className="mx-auto mt-1.5 block max-w-[60ch]">
+              Run <code className="font-mono text-[12px]">grenz run --shadow</code> and use your agent for a while.
+              Grenz records every command and lets it through, so nothing breaks while you gather a picture.
+            </span>
+            <Link href="/permissions" className="text-primary mt-3 inline-block font-medium hover:underline">
+              Set permissions by hand instead
             </Link>
-          </Card>
-        ) : (
-          <>
-            <div className="bg-border grid grid-cols-3 gap-px overflow-hidden rounded-xl border">
-              <Stat n={review.total} label="commands recorded" />
-              <Stat n={all.length} label="different kinds of thing" />
-              <Stat
-                n={review.flagged.length}
-                label="worth your attention"
-                tone={review.flagged.length > 0 ? "text-held-foreground" : undefined}
-              />
+          </EmptyNote>
+        </Panel>
+      ) : (
+        <>
+          {review.flagged.length > 0 && (
+            <Panel title="Look at these first" description="Each can reach past your project, or cannot be undone." className="border-held/40">
+              {review.flagged.map((item) => (
+                <Item key={item.cap.id} item={item} value={stateOf(item)} onChange={(v) => set(item.cap.id, v)} />
+              ))}
+            </Panel>
+          )}
+          {review.routine.length > 0 && (
+            <Panel title="Routine" description="Filled in with a cautious starting point.">
+              {review.routine.map((item) => (
+                <Item key={item.cap.id} item={item} value={stateOf(item)} onChange={(v) => set(item.cap.id, v)} />
+              ))}
+            </Panel>
+          )}
+
+          <Card className="bg-card sticky bottom-0 flex-row flex-wrap items-center gap-x-4 gap-y-3 px-[18px] py-3.5 shadow-lg">
+            <div className="min-w-[200px] flex-1">
+              <div className="text-[13px] font-medium">
+                {tally.allow} allowed, {tally.ask} ask you, {tally.block} blocked
+              </div>
+              <div className="text-muted-foreground mt-0.5 text-[12.5px]">
+                Anything else is refused
+                {review.unrecognized > 0 &&
+                  `, including ${review.unrecognized} ${review.unrecognized === 1 ? "command" : "commands"} seen here that no permission covers`}
+                .
+              </div>
             </div>
-
-            {review.flagged.length > 0 && (
-              <section>
-                <div className="flex items-baseline gap-2.5 px-0.5 pb-2.5">
-                  <span className="text-[14px] font-semibold">
-                    Start with {review.flagged.length === 1 ? "this one" : `these ${review.flagged.length}`}
-                  </span>
-                  <span className="text-muted-foreground text-[12.5px]">the rest looked routine</span>
-                </div>
-                <div className="flex flex-col gap-2.5">
-                  {review.flagged.map((item) => (
-                    <Card key={item.cap.id} className="border-held/30 gap-0 overflow-hidden py-0">
-                      <div className="flex items-start gap-3.5 px-[18px] py-4">
-                        <span className="bg-held/12 text-held-foreground mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg">
-                          <AlertTriangle className="size-3.5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[14px] font-semibold">{item.cap.name}</div>
-                          <p className="text-muted-foreground mt-1 text-[13px] leading-relaxed">
-                            {item.why}
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1.5">
-                          <span className="text-muted-foreground text-[11px]">
-                            Grenz suggests {label(item.suggested)}
-                          </span>
-                          <StateToggle
-                            label={item.cap.name}
-                            value={stateOf(item)}
-                            onChange={(next) => set(item.cap.id, next)}
-                          />
-                        </div>
-                      </div>
-                      <div className="bg-card-inset border-border-soft border-t px-[18px] py-3">
-                        <div className="text-muted-foreground text-[11.5px]">
-                          Seen {item.count === 1 ? "once" : `${item.count} times`}, last{" "}
-                          {timeAgo(item.lastSeen, nowTick)} ago
-                        </div>
-                        <div className="mt-1.5 flex flex-col gap-1">
-                          {item.examples.map((e) => (
-                            <div key={e} className="truncate font-mono text-[11.5px]">
-                              {e}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {review.routine.length > 0 && (
-              <section>
-                <div className="flex items-baseline gap-2.5 px-0.5 pb-2.5">
-                  <span className="text-[14px] font-semibold">Everything else</span>
-                  <span className="text-muted-foreground text-[12.5px]">
-                    already set the way most people leave it
-                  </span>
-                </div>
-                <Card className="gap-0 overflow-hidden py-0">
-                  {review.routine.map((item) => (
-                    <div
-                      key={item.cap.id}
-                      className="border-border-soft flex items-center gap-4 border-b px-[18px] py-3 last:border-b-0"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13.5px] font-medium">{item.cap.name}</div>
-                        <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11.5px]">
-                          {item.examples[0]}
-                        </div>
-                      </div>
-                      <span className="text-muted-foreground shrink-0 text-[11.5px]">
-                        {item.count === 1 ? "once" : `${item.count} times`}
-                      </span>
-                      <StateToggle
-                        label={item.cap.name}
-                        value={stateOf(item)}
-                        onChange={(next) => set(item.cap.id, next)}
-                      />
-                    </div>
-                  ))}
-                </Card>
-              </section>
-            )}
-
-            {review.unrecognized > 0 && (
-              <p className="text-muted-foreground text-[12.5px]">
-                {review.unrecognized}{" "}
-                {review.unrecognized === 1 ? "command has" : "commands have"} no capability name, so
-                nothing is proposed for {review.unrecognized === 1 ? "it" : "them"} — they stay
-                denied by default until you write a rule.
-              </p>
-            )}
-
-            {error && (
-              <div className="border-deny/30 bg-deny/10 text-deny-foreground rounded-lg border px-3.5 py-2.5 text-[12.5px]">
-                {error}
-              </div>
-            )}
-
-            <Card className="flex-row items-center gap-4 px-[18px] py-4">
-              <div className="min-w-0">
-                <div className="text-secondary-foreground text-[13px] font-medium">
-                  {tally.allow} allowed · {tally.ask} ask first · {tally.block} blocked
-                </div>
-                <div className="text-muted-foreground mt-0.5 text-[12px]">
-                  Anything your agent tries that is not on this list gets refused.
-                </div>
-              </div>
-              <Link
-                href="/permissions"
-                className="text-muted-foreground hover:text-foreground ml-auto shrink-0 text-[12.5px]"
-              >
-                Skip
-              </Link>
-              <Button
-                className="h-[38px] shrink-0 px-5 text-[13.5px] font-semibold"
-                disabled={busy || !doc?.editable}
-                onClick={() => void apply()}
-              >
-                {busy ? "…" : "Turn on protection"}
-              </Button>
-            </Card>
-          </>
-        )}
-      </div>
-    </div>
+            <Button variant="ghost" asChild>
+              <Link href="/permissions">Not now</Link>
+            </Button>
+            <Button disabled={busy || !doc?.editable} onClick={() => void apply()}>
+              {busy ? "Saving" : "Save these permissions"}
+            </Button>
+          </Card>
+        </>
+      )}
+    </Page>
   );
 }
 
-function label(s: CapState): string {
-  return s === "allow" ? "Allow" : s === "ask" ? "Ask me" : "Block";
-}
-
-function Stat({ n, label, tone }: { n: number; label: string; tone?: string }) {
+function Item({ item, value, onChange }: { item: ReviewItem; value: CapState; onChange: (v: CapState) => void }) {
+  const now = useNow();
   return (
-    <div className="bg-card px-[18px] py-4">
-      <div className={cn("text-[25px] leading-none font-semibold tracking-tight", tone)}>{n}</div>
-      <div className="text-muted-foreground mt-1.5 text-[12.5px]">{label}</div>
+    <div className="border-border-soft flex flex-wrap items-start gap-x-4 gap-y-3 border-b px-[18px] py-4 last:border-b-0">
+      <div className="min-w-[240px] flex-1">
+        <h3 className="text-[13.5px] font-medium">{item.cap.name}</h3>
+        {item.flag && <p className="text-muted-foreground mt-1 max-w-[70ch] text-[12.5px]">{item.why}</p>}
+        <ul className="mt-2 flex flex-col gap-0.5">
+          {item.examples.slice(0, item.flag ? 3 : 1).map((e) => (
+            <li key={e} className="font-mono text-[12px] break-all">
+              {e}
+            </li>
+          ))}
+        </ul>
+        <p className="text-muted-foreground mt-1.5 text-[12px]">
+          {item.count === 1 ? "Once" : `${formatCount(item.count)} times`}, last seen {agoPhrase(item.lastSeen, now)}
+        </p>
+      </div>
+      <div className="flex flex-col items-end gap-1">
+        <StateToggle label={item.cap.name} value={value} onChange={onChange} />
+        {value !== item.suggested && (
+          <span className="text-muted-foreground text-[12px]">Suggested: {STATE_WORD[item.suggested]}</span>
+        )}
+      </div>
     </div>
   );
 }

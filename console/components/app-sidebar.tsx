@@ -2,22 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  CreditCard,
-  FileText,
-  ShieldCheck,
-  Inbox,
-  KeyRound,
-  LayoutGrid,
-  List,
-  Lock,
-  Shield,
-  Users,
-} from "lucide-react";
+import { Shield } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -26,49 +14,16 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { useConsole } from "@/components/console-data";
-import { cn } from "@/lib/utils";
-
-interface NavItem {
-  title: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  /** Pages that exist only as sections of another page for now. */
-  disabled?: boolean;
-}
-
-const GROUPS: Array<{ label: string; items: NavItem[] }> = [
-  {
-    label: "Monitor",
-    items: [
-      { title: "Overview", href: "/", icon: LayoutGrid },
-      { title: "Requests", href: "/requests", icon: List },
-      { title: "Firewall", href: "/firewall", icon: Shield },
-    ],
-  },
-  {
-    label: "Control",
-    items: [
-      { title: "Approvals", href: "/approvals", icon: Inbox },
-      { title: "Agents", href: "/agents", icon: Users },
-      { title: "Grants", href: "/grants", icon: KeyRound },
-    ],
-  },
-  {
-    label: "Configure",
-    items: [
-      { title: "Permissions", href: "/permissions", icon: ShieldCheck },
-      { title: "Rules", href: "/policy", icon: FileText },
-      { title: "Access", href: "/access", icon: Lock },
-      { title: "Budgets", href: "/budgets", icon: CreditCard },
-    ],
-  },
-];
+import { NAV } from "@/components/nav";
+import { version } from "../package.json";
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { approvals, online } = useConsole();
+  const { approvals } = useConsole();
+  const { isMobile, setOpenMobile } = useSidebar();
 
   return (
     <Sidebar collapsible="icon" className="border-r">
@@ -78,12 +33,12 @@ export function AppSidebar() {
             <Shield className="size-3.5" />
           </span>
           <span className="truncate text-[15px] font-semibold tracking-tight">grenz</span>
-          <span className="text-muted-foreground ml-auto font-mono text-[11px]">0.3.0</span>
+          <span className="text-muted-foreground ml-auto font-mono text-[11px]">{version}</span>
         </Link>
       </SidebarHeader>
 
       <SidebarContent className="gap-5 px-1 py-4">
-        {GROUPS.map((group) => (
+        {NAV.map((group) => (
           <SidebarGroup key={group.label} className="py-0">
             <SidebarGroupLabel className="text-muted-foreground h-auto pb-1.5 text-xs font-medium">
               {group.label}
@@ -96,7 +51,7 @@ export function AppSidebar() {
                   return (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
-                        <Link href={item.href}>
+                        <Link href={item.href} onClick={() => isMobile && setOpenMobile(false)}>
                           <item.icon className="size-4" />
                           <span>{item.title}</span>
                         </Link>
@@ -114,23 +69,6 @@ export function AppSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
-
-      <SidebarFooter className="border-t px-4 py-3 group-data-[collapsible=icon]:hidden">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              online ? "bg-primary" : "bg-deny",
-            )}
-          />
-          <span className="text-secondary-foreground truncate text-[12.5px] font-medium">
-            {online ? "Proxy connected" : "Proxy unreachable"}
-          </span>
-        </div>
-        <div className="text-muted-foreground truncate font-mono text-[11px]">
-          127.0.0.1 · admin API
-        </div>
-      </SidebarFooter>
     </Sidebar>
   );
 }

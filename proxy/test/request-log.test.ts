@@ -153,7 +153,7 @@ describe("RequestLog", () => {
     const row = reopened.recent(1)[0]!;
     const keys = Object.keys(row).sort();
     expect(keys).toEqual(
-      ["action", "agentId", "count", "decision", "delegationId", "forwarded", "method", "reason", "shadow", "status", "target", "tool", "ts", "upstream"].sort(),
+      ["action", "agentId", "count", "decision", "delegationId", "forwarded", "id", "method", "reason", "shadow", "status", "target", "tool", "ts", "upstream"].sort(),
     );
     reopened.close();
   });
@@ -236,6 +236,34 @@ describe("hasForwardedActionSince", () => {
       reason: "upstream_error", forwarded: false, status: null, count: 0,
     }));
     expect(log.hasForwardedActionSince("claude-code", "github", "repo:delete", 0)).toBe(false);
+    log.close();
+  });
+});
+
+describe("RequestLog for the console", () => {
+  test("recent() pages back from an id without gaps or repeats", () => {
+    const log = new RequestLog(dbPath);
+    for (let i = 1; i <= 5; i++) log.record(entry({ ts: i }));
+    const first = log.recent(2);
+    const second = log.recent(2, first.at(-1)!.id);
+    expect([...first, ...second].map((r) => r.ts)).toEqual([5, 4, 3, 2]);
+    expect(log.recent(2, 1)).toEqual([]);
+    log.close();
+  });
+
+  test("hourly() counts every settled row once, and keeps empty hours", () => {
+    const H = 3_600_000;
+    const log = new RequestLog(dbPath);
+    log.record(entry({ ts: 10 * H + 1 }));
+    log.record(entry({ ts: 10 * H + 2, reason: "approval_granted" }));
+    log.record(entry({ ts: 10 * H + 3, decision: "deny", reason: "approval_expired" }));
+    log.record(entry({ ts: 12 * H, decision: "require_approval", reason: "approvals_unavailable" }));
+    log.record(entry({ ts: 9 * H })); // before the window
+    expect(log.hourly(10 * H, 12 * H + 5)).toEqual([
+      { t: 10 * H, allow: 1, approved: 1, deny: 1 },
+      { t: 11 * H, allow: 0, approved: 0, deny: 0 },
+      { t: 12 * H, allow: 0, approved: 0, deny: 1 },
+    ]);
     log.close();
   });
 });

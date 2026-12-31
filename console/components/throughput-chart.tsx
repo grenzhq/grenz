@@ -1,114 +1,113 @@
 "use client";
 
 import { useMemo } from "react";
-import { Area, AreaChart, CartesianGrid, XAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import type { RequestRow } from "@/lib/types";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { Summary } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
-const CONFIG = {
-  allow: { label: "Allowed", color: "var(--allow)" },
-  held: { label: "Held", color: "var(--held)" },
-  deny: { label: "Denied", color: "var(--deny)" },
-} satisfies ChartConfig;
+const SERIES = [
+  { key: "deny", label: "Denied", color: "var(--deny)", dot: "bg-deny" },
+  { key: "approved", label: "Approved by you", color: "var(--held)", dot: "bg-held" },
+  { key: "allow", label: "Allowed", color: "var(--allow)", dot: "bg-allow" },
+] as const;
 
-function fmtHour(t: number): string {
-  return new Date(t).toLocaleTimeString([], { hour: "numeric", hour12: true }).replace(" ", "").toLowerCase();
+const CONFIG = Object.fromEntries(
+  SERIES.map((s) => [s.key, { label: s.label, color: s.color }]),
+) satisfies ChartConfig;
+
+const HOUR_MS = 3_600_000;
+
+function hourLabel(t: number): string {
+  return new Date(t).toLocaleTimeString([], { hour: "numeric" });
 }
 
 /**
- * Requests per hour over the window, stacked by verdict.
+ * Requests per hour, stacked by verdict.
  *
- * Stacked rather than one total line because the shape an operator watches for
- * is a denial spike inside otherwise normal traffic — a single throughput line
- * hides exactly the event worth seeing.
+ * Bars, because these are counts per hour and a line would draw values between
+ * the hours that never happened. Denials sit on the baseline: that is the one
+ * place their height can be compared from hour to hour, and a spike of them is
+ * what this chart is for.
  */
-export function ThroughputChart({
-  requests,
-  windowHours,
-  now,
-}: {
-  requests: RequestRow[];
-  windowHours: number;
-  now: number;
-}) {
-  const buckets = useMemo(() => {
-    const n = Math.max(1, Math.min(windowHours, 48));
-    const bucketMs = 3_600_000;
-    const end = Math.ceil(now / bucketMs) * bucketMs;
-    const start = end - n * bucketMs;
-    const out = Array.from({ length: n }, (_, i) => ({
-      t: start + i * bucketMs,
-      allow: 0,
-      held: 0,
-      deny: 0,
-      total: 0,
-    }));
-    for (const r of requests) {
-      if (r.ts < start || r.ts >= end) continue;
-      const b = out[Math.floor((r.ts - start) / bucketMs)];
-      if (!b) continue;
-      if (r.decision === "allow") b.allow += 1;
-      else if (r.decision === "deny") b.deny += 1;
-      else b.held += 1;
-      b.total += 1;
-    }
-    return out;
-  }, [requests, windowHours, now]);
+export function ThroughputChart({ hourly }: { hourly: Summary["hourly"] | undefined }) {
+  // Identity follows the numbers, so a poll that changed nothing redraws nothing.
+  const signature = hourly?.map((h) => `${h.t}.${h.allow}.${h.approved}.${h.deny}`).join() ?? "";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const data = useMemo(() => hourly ?? [], [signature]);
 
-  const peak = Math.max(0, ...buckets.map((b) => b.total));
+  if (!hourly) return <Skeleton className="h-[232px] w-full" />;
 
-  if (peak === 0) {
+  if (data.every((h) => h.allow + h.approved + h.deny === 0)) {
     return (
-      <div className="text-muted-foreground flex h-[184px] items-center justify-center text-[13px]">
-        No requests in the last {windowHours}h yet — this fills as traffic flows.
+      <div className="text-muted-foreground flex h-[232px] items-center justify-center text-center text-[13px]">
+        No requests in the last 24 hours. This fills in as your agents work.
       </div>
     );
   }
 
   return (
-    <ChartContainer config={CONFIG} className="h-[184px] w-full">
-      {/* The side margins are not decoration: without them a spike in the first
-          or last bucket — the one that just happened, the one you are watching
-          for — is drawn half outside the plot and reads as an empty chart. */}
-      <AreaChart data={buckets} margin={{ left: 4, right: 4, top: 6, bottom: 0 }}>
-        <defs>
-          {(["allow", "held", "deny"] as const).map((k) => (
-            <linearGradient key={k} id={`fill-${k}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={`var(--color-${k})`} stopOpacity={0.28} />
-              <stop offset="100%" stopColor={`var(--color-${k})`} stopOpacity={0.02} />
-            </linearGradient>
-          ))}
-        </defs>
-        <CartesianGrid vertical={false} strokeDasharray="0" stroke="var(--border-soft)" />
-        <XAxis
-          dataKey="t"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={10}
-          minTickGap={48}
-          tickFormatter={fmtHour}
-          className="font-mono text-[10.5px]"
-        />
-        <ChartTooltip
-          content={<ChartTooltipContent labelFormatter={(_, p) => fmtHour(Number(p?.[0]?.payload?.t))} indicator="dot" />}
-        />
-        {(["deny", "held", "allow"] as const).map((k) => (
-          <Area
-            key={k}
-            dataKey={k}
-            type="monotone"
-            stackId="v"
-            stroke={`var(--color-${k})`}
-            strokeWidth={1.75}
-            fill={`url(#fill-${k})`}
+    <div className="flex flex-col gap-3">
+      <ChartContainer config={CONFIG} className="aspect-auto h-[204px] w-full">
+        <BarChart data={data} margin={{ left: 0, right: 0, top: 6, bottom: 0 }} barCategoryGap="22%">
+          <CartesianGrid vertical={false} stroke="var(--border-soft)" />
+          <YAxis
+            width={34}
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            tickCount={5}
+            allowDecimals={false}
+            className="tabular-nums"
           />
+          <XAxis
+            dataKey="t"
+            tickLine={false}
+            axisLine={false}
+            tickMargin={10}
+            minTickGap={36}
+            tickFormatter={hourLabel}
+          />
+          <ChartTooltip
+            isAnimationActive={false}
+            cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+            content={
+              <ChartTooltipContent
+                className="min-w-[190px]"
+                labelFormatter={(_, p) => {
+                  const t = Number(p?.[0]?.payload?.t);
+                  return `${hourLabel(t)} to ${hourLabel(t + HOUR_MS)}`;
+                }}
+                indicator="dot"
+              />
+            }
+          />
+          {SERIES.map((s) => (
+            <Bar
+              key={s.key}
+              dataKey={s.key}
+              stackId="verdict"
+              fill={`var(--color-${s.key})`}
+              isAnimationActive={false}
+              maxBarSize={26}
+            />
+          ))}
+        </BarChart>
+      </ChartContainer>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 pl-[34px]">
+        {SERIES.map((s) => (
+          <span key={s.key} className="text-muted-foreground flex items-center gap-1.5 text-xs">
+            <span className={cn("size-2 rounded-[2px]", s.dot)} />
+            {s.label}
+          </span>
         ))}
-      </AreaChart>
-    </ChartContainer>
+      </div>
+    </div>
   );
 }

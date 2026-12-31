@@ -221,6 +221,7 @@ export async function handleConsole(req: Request, url: URL, deps: ConsoleDeps): 
     return Response.json({
       window_hours: 24,
       ...stats,
+      hourly: deps.log.hourly(since, deps.now()),
       pending: deps.broker?.pendingCount() ?? 0,
       would_block: deps.log.shadowWouldBlock(since),
     });
@@ -303,7 +304,10 @@ export async function handleConsole(req: Request, url: URL, deps: ConsoleDeps): 
   if (req.method === "GET" && path === "/console/requests") {
     const raw = Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT);
     const limit = Number.isInteger(raw) ? Math.min(Math.max(raw, 1), MAX_LIMIT) : DEFAULT_LIMIT;
-    return Response.json({ requests: deps.log.recent(limit) });
+    const before = Number(url.searchParams.get("before") ?? "");
+    return Response.json({
+      requests: deps.log.recent(limit, Number.isInteger(before) && before > 0 ? before : undefined),
+    });
   }
 
   // --- Firewall activity (defense events, classified + coalesced) ----------
@@ -362,6 +366,8 @@ export async function handleConsole(req: Request, url: URL, deps: ConsoleDeps): 
         grants: view.grants,
         advancedSections: view.advancedSections,
         digest: policyDigest(source),
+        // Rules for `bash` change nothing while the shell guard is off.
+        execGuard: deps.config.exec_guard,
         // Per-agent profiles are not shown in the default policy view (Slice 2/3);
         // surface the count so the default view is not quietly wrong.
         profilesActive: deps.policyStore?.profileNames.length ?? 0,

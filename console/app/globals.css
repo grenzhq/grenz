@@ -23,6 +23,7 @@
     --font-mono: var(--font-mono);
 
     --color-allow: var(--allow);
+    --color-allow-solid: var(--allow-solid);
     --color-allow-foreground: var(--allow-foreground);
     --color-allow-muted: var(--allow-muted);
     --color-deny: var(--deny);
@@ -75,7 +76,10 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* color-scheme makes the browser draw its own parts (scrollbars, suggestion lists)
+   to match. */
 :root {
+    color-scheme: light;
     --background: #f6f7f9;
     --foreground: #0b0d12;
     --card: #ffffff;
@@ -99,6 +103,8 @@
     --input: #e0e3e8;
     --ring: #0a7d71;
 
+    /* Behind white text, so dark enough for 4.5:1 in both themes. */
+    --allow-solid: #0f7a40;
     --allow: #17a95a;
     --allow-foreground: #0f7a40;
     --allow-muted: #e9f7ef;
@@ -128,6 +134,7 @@
 }
 
 .dark {
+    color-scheme: dark;
     --background: #07090d;
     --foreground: #eef2f7;
     --card: #0d1117;
@@ -149,6 +156,7 @@
     --input: #232c3a;
     --ring: #26d9c6;
 
+    --allow-solid: #13804a;
     --allow: #3ddb80;
     --allow-foreground: #5ee79a;
     --allow-muted: #10261b;

@@ -87,7 +87,7 @@ export default function OverviewPage() {
             </div>
           </Panel>
           <Panel title="Recently stopped" action={<MoreLink href="/firewall">View all</MoreLink>} className="order-5">
-            <FirewallRows events={firewall.slice(0, 4)} />
+            <FirewallRows events={firewall.events.slice(0, 4)} />
           </Panel>
         </div>
       </div>

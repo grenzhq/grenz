@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { useConsole } from "@/components/console-data";
 import type { Msg } from "@/components/notice";
 import type { EditorGrant } from "@/lib/capabilities";
@@ -14,6 +15,23 @@ export interface PolicyDoc {
   execGuard: boolean;
 }
 
+const USES_POLICY = new Set(["/permissions", "/policy", "/setup"]);
+
+type PolicyEditor = ReturnType<typeof usePolicyEditor>;
+
+const Ctx = createContext<PolicyEditor | null>(null);
+
+/** Above the pages, so moving between screens does not throw an edit away. */
+export function PolicyProvider({ children }: { children: ReactNode }) {
+  return <Ctx.Provider value={usePolicyEditor()}>{children}</Ctx.Provider>;
+}
+
+export function usePolicy(): PolicyEditor {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("usePolicy must be used inside <PolicyProvider>");
+  return ctx;
+}
+
 /**
  * A working copy of the policy, shared by every screen that edits it.
  *
@@ -21,7 +39,8 @@ export interface PolicyDoc {
  * `grenz run` fills in when it starts. Edits stay here until `save`, and a
  * policy changed on disk in the meantime is never overwritten.
  */
-export function usePolicy() {
+function usePolicyEditor() {
+  const pathname = usePathname();
   const { problem } = useConsole();
   const [doc, setDoc] = useState<PolicyDoc | null>(null);
   const [grants, setGrants] = useState<EditorGrant[]>([]);
@@ -42,10 +61,13 @@ export function usePolicy() {
     }
   }, []);
 
-  const loaded = doc !== null;
+  // Each visit starts from the file as it is now, unless there is an edit to keep.
+  const keep = useRef(false);
+  keep.current = dirty;
+  useEffect(() => setMsg(null), [pathname]);
   useEffect(() => {
-    if (!loaded && problem === null) void load();
-  }, [loaded, problem, load]);
+    if (problem === null && !keep.current && USES_POLICY.has(pathname)) void load();
+  }, [pathname, problem, load]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -105,5 +127,8 @@ export function usePolicy() {
     [doc, grants, load],
   );
 
-  return { doc, grants, dirty, busy, msg, setMsg, edit, undo, save };
+  return useMemo(
+    () => ({ doc, grants, dirty, busy, msg, setMsg, edit, undo, save }),
+    [doc, grants, dirty, busy, msg, edit, undo, save],
+  );
 }

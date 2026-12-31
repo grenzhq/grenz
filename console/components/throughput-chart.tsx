@@ -15,13 +15,14 @@ import { cn } from "@/lib/utils";
 const SERIES = [
   { key: "deny", label: "Denied", color: "var(--deny)", dot: "bg-deny" },
   { key: "approved", label: "Approved by you", color: "var(--held)", dot: "bg-held" },
-  { key: "allow", label: "Allowed", color: "var(--allow)", dot: "bg-allow" },
+  { key: "allow", label: "Allowed", color: "color-mix(in oklab, var(--allow) 50%, var(--card))", dot: "bg-allow/50" },
 ] as const;
 
 const CONFIG = Object.fromEntries(
   SERIES.map((s) => [s.key, { label: s.label, color: s.color }]),
 ) satisfies ChartConfig;
 
+const TICK = { fill: "var(--muted-foreground)" };
 const HOUR_MS = 3_600_000;
 
 function hourLabel(t: number): string {
@@ -34,7 +35,7 @@ function hourLabel(t: number): string {
  * Bars, because these are counts per hour and a line would draw values between
  * the hours that never happened. Denials sit on the baseline: that is the one
  * place their height can be compared from hour to hour, and a spike of them is
- * what this chart is for.
+ * what this chart is for. Allowed traffic is most of the ink, so it is muted.
  */
 export function ThroughputChart({ hourly }: { hourly: Summary["hourly"] | undefined }) {
   // Identity follows the numbers, so a poll that changed nothing redraws nothing.
@@ -62,6 +63,7 @@ export function ThroughputChart({ hourly }: { hourly: Summary["hourly"] | undefi
             tickLine={false}
             axisLine={false}
             tickMargin={8}
+            tick={TICK}
             tickCount={5}
             allowDecimals={false}
             className="tabular-nums"
@@ -71,6 +73,7 @@ export function ThroughputChart({ hourly }: { hourly: Summary["hourly"] | undefi
             tickLine={false}
             axisLine={false}
             tickMargin={10}
+            tick={TICK}
             minTickGap={36}
             tickFormatter={hourLabel}
           />

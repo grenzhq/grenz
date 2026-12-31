@@ -310,16 +310,17 @@ export async function handleConsole(req: Request, url: URL, deps: ConsoleDeps): 
     });
   }
 
-  // --- Firewall activity (defense events, classified + coalesced) ----------
-  // The last N requests the firewall actually STOPPED (or observed under
-  // --shadow), each tagged with which defense fired. Reads the plain request
+  // --- Firewall activity (defense events, classified + counted) ------------
+  // What the firewall STOPPED (or observed under --shadow) in the last 24 hours,
+  // each tagged with which defense fired and how often. Reads the plain request
   // log filtered to defense reason codes — live visibility, never an audit
   // trail. Metadata only; a viewer token suffices (it is a GET read).
   if (req.method === "GET" && path === "/console/firewall") {
-    const raw = Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT);
-    const limit = Number.isInteger(raw) ? Math.min(Math.max(raw, 1), MAX_LIMIT) : DEFAULT_LIMIT;
-    const rows = deps.log.recentByReasons(DEFENSE_CODES, limit);
-    return Response.json({ events: buildFirewallFeed(rows) });
+    const since = deps.now() - SUMMARY_WINDOW_MS;
+    return Response.json({
+      window_hours: 24,
+      ...buildFirewallFeed(deps.log.repeated(DEFENSE_CODES, since, MAX_LIMIT)),
+    });
   }
 
   // --- Policy editor (grants) ---------------------------------------------

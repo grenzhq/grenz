@@ -172,7 +172,7 @@ function Row({
               {r.narrowedTo > 0 && `, limited to ${r.narrowedTo} ${r.narrowedTo === 1 ? "target" : "targets"}`}
             </button>
           ) : (
-            <p className="text-muted-foreground mt-1 text-[12px]">No rule yet, so it is refused.</p>
+            <p className="text-muted-foreground mt-1 text-[12px]">Not set, so it is refused.</p>
           )}
         </div>
 
@@ -181,7 +181,7 @@ function Row({
             Its rules disagree. Change them under Rules.
           </Link>
         )}
-        <StateToggle label={r.cap.name} value={r.state} disabled={disabled || r.mixed} onChange={onChange} />
+        <StateToggle label={r.cap.name} value={r.present ? r.state : null} disabled={disabled || r.mixed} onChange={onChange} />
       </div>
 
       {open && r.present && (

@@ -1,22 +1,16 @@
 /**
  * Firewall-activity feed assembly — pure.
  *
- * Turns raw defense-filtered log rows (newest-first, each with its rowid) into
- * the console's feed events: classify each by its reason code, and coalesce a
- * run of consecutive same-(agent, reason) rows into ONE event with an
- * occurrence count. Coalescing is what keeps the feed legible when a defense
- * fires: a tripwire revokes a token, then every following request from that
- * agent logs `token_revoked` — without coalescing those repeats would flood the
- * cause (the tripwire) right off the top of the feed.
- *
- * Operational visibility over the plain log; no state, no I/O.
+ * Attaches to each repeated refusal the defense its reason code belongs to, and
+ * adds them up per kind of defense. Operational visibility over the plain log;
+ * no state, no I/O.
  */
 import type { Decision } from "../policy/types.ts";
 import type { LogEntry } from "../log/request-log.ts";
-import { classifyDefense, type DefenseInfo } from "./defenses.ts";
+import { classifyDefense, type DefenseInfo, type DefenseKind } from "./defenses.ts";
 
 export interface FirewallEvent {
-  /** SQLite rowid of the newest row in the run — a stable, monotonic key. */
+  /** The newest log row counted here. Grows when it happens again. */
   readonly id: number;
   readonly ts: number;
   readonly agentId: string;
@@ -33,23 +27,25 @@ export interface FirewallEvent {
    */
   readonly forwarded: boolean;
   readonly shadow: boolean;
-  /** Consecutive same-(agent, reason) rows collapsed into this event. */
-  occurrences: number;
+  /** How often this happened in the window. */
+  readonly occurrences: number;
   readonly defense: DefenseInfo;
 }
 
+export interface FirewallFeed {
+  readonly events: FirewallEvent[];
+  readonly totals: Partial<Record<DefenseKind, number>>;
+}
+
 export function buildFirewallFeed(
-  rows: ReadonlyArray<LogEntry & { id: number }>,
-): FirewallEvent[] {
+  rows: ReadonlyArray<LogEntry & { id: number; occurrences: number }>,
+): FirewallFeed {
   const events: FirewallEvent[] = [];
+  const totals: Partial<Record<DefenseKind, number>> = {};
   for (const r of rows) {
     const defense = classifyDefense(r.reason);
     if (!defense) continue; // rows arrive pre-filtered; stay closed if one slips
-    const last = events[events.length - 1];
-    if (last && last.agentId === r.agentId && last.reason === r.reason) {
-      last.occurrences += 1;
-      continue;
-    }
+    totals[defense.kind] = (totals[defense.kind] ?? 0) + r.occurrences;
     events.push({
       id: r.id,
       ts: r.ts,
@@ -61,9 +57,9 @@ export function buildFirewallFeed(
       reason: r.reason,
       forwarded: r.forwarded,
       shadow: r.shadow ?? false,
-      occurrences: 1,
+      occurrences: r.occurrences,
       defense,
     });
   }
-  return events;
+  return { events, totals };
 }

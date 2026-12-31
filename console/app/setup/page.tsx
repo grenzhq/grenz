@@ -25,7 +25,7 @@ const HISTORY = 500;
 export default function SetupPage() {
   const router = useRouter();
   const { problem } = useConsole();
-  const { doc, msg, busy, save } = usePolicy();
+  const { doc, grants, msg, busy, save } = usePolicy();
   const [log, setLog] = useState<RequestRow[] | null>(null);
   const [choices, setChoices] = useState<Record<string, CapState>>({});
 
@@ -56,12 +56,12 @@ export default function SetupPage() {
 
   const apply = async () => {
     if (!doc) return;
-    const existing = doc.grants.find((g) => g.tool === BASH);
+    const existing = grants.find((g) => g.tool === BASH);
     let grant: EditorGrant = existing
       ? structuredClone(existing)
       : { tool: BASH, allow: [], require_approval: [], deny: [] };
     for (const item of all) grant = applyCapability(grant, item.cap.id, stateOf(item));
-    const next = existing ? doc.grants.map((g) => (g.tool === BASH ? grant : g)) : [...doc.grants, grant];
+    const next = existing ? grants.map((g) => (g.tool === BASH ? grant : g)) : [...grants, grant];
     if (await save(next)) router.push("/permissions");
   };
 
@@ -109,8 +109,8 @@ export default function SetupPage() {
             </Panel>
           )}
 
-          <Card className="bg-card sticky bottom-0 flex-row flex-wrap items-center gap-x-4 gap-y-3 px-[18px] py-3.5 shadow-lg">
-            <div className="min-w-[200px] flex-1">
+          <Card className="bg-card sticky bottom-4 flex-row flex-wrap items-center gap-x-4 gap-y-3 px-[18px] py-3.5 shadow-lg">
+            <div className="basis-full sm:flex-1 sm:basis-0">
               <div className="text-[13px] font-medium">
                 {tally.allow} allowed, {tally.ask} ask you, {tally.block} blocked
               </div>
@@ -121,10 +121,10 @@ export default function SetupPage() {
                 .
               </div>
             </div>
-            <Button variant="ghost" asChild>
+            <Button variant="ghost" className="flex-1 sm:flex-none" asChild>
               <Link href="/permissions">Not now</Link>
             </Button>
-            <Button disabled={busy || !doc?.editable} onClick={() => void apply()}>
+            <Button className="flex-1 sm:flex-none" disabled={busy || !doc?.editable} onClick={() => void apply()}>
               {busy ? "Saving" : "Save these permissions"}
             </Button>
           </Card>

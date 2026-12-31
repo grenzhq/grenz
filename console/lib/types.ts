@@ -104,7 +104,14 @@ export interface AgentRisk {
 
 export type DefenseKind = "trap" | "trifecta" | "identity" | "exfil" | "gate" | "rate" | "policy";
 
+/** What a defense refused in the last 24 hours, each distinct request once. */
+export interface Firewall {
+  events: FirewallEvent[];
+  totals: Partial<Record<DefenseKind, number>>;
+}
+
 export interface FirewallEvent {
+  /** Grows each time the same thing is refused again. */
   id: number;
   ts: number;
   agentId: string;

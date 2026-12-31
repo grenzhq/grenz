@@ -25,7 +25,8 @@ export function StateToggle({
   label,
   disabled,
 }: {
-  value: CapState;
+  /** Null when nothing has been chosen. */
+  value: CapState | null;
   onChange: (next: CapState) => void;
   label: string;
   disabled?: boolean;

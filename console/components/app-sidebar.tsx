@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shield } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -17,21 +16,23 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useConsole } from "@/components/console-data";
+import { usePolicy } from "@/components/use-policy";
 import { NAV } from "@/components/nav";
 import { version } from "../package.json";
+
+const EDITS_POLICY = new Set(["/permissions", "/policy"]);
 
 export function AppSidebar() {
   const pathname = usePathname();
   const { approvals } = useConsole();
+  const { dirty } = usePolicy();
   const { isMobile, setOpenMobile } = useSidebar();
 
   return (
     <Sidebar collapsible="icon" className="border-r">
-      <SidebarHeader className="h-[57px] justify-center border-b px-4">
+      <SidebarHeader className="h-[57px] justify-center border-b px-4 group-data-[collapsible=icon]:px-3">
         <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
-          <span className="bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-md">
-            <Shield className="size-3.5" />
-          </span>
+          <Mark />
           <span className="truncate text-[15px] font-semibold tracking-tight">grenz</span>
           <span className="text-muted-foreground ml-auto font-mono text-[11px]">{version}</span>
         </Link>
@@ -61,6 +62,15 @@ export function AppSidebar() {
                           {pending}
                         </SidebarMenuBadge>
                       )}
+                      {/* The count has no room beside an icon, so it becomes a dot on it. */}
+                      {pending > 0 && (
+                        <span className="bg-held ring-sidebar pointer-events-none absolute top-1 right-1 hidden size-2 rounded-full ring-2 group-data-[collapsible=icon]:block" />
+                      )}
+                      {dirty && EDITS_POLICY.has(item.href) && (
+                        <span className="text-held-foreground pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[11.5px] group-data-[collapsible=icon]:hidden">
+                          unsaved
+                        </span>
+                      )}
                     </SidebarMenuItem>
                   );
                 })}
@@ -70,5 +80,16 @@ export function AppSidebar() {
         ))}
       </SidebarContent>
     </Sidebar>
+  );
+}
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="text-foreground size-[22px] shrink-0 fill-current">
+      <path
+        fillRule="evenodd"
+        d="M4.9 1.5 L11.1 1.5 Q14.5 1.5 14.5 4.9 L14.5 11.1 Q14.5 14.5 11.1 14.5 L4.9 14.5 Q1.5 14.5 1.5 11.1 L1.5 4.9 Q1.5 1.5 4.9 1.5 Z M6.4 0 L6.4 6.4 L8.4 6.4 L8.4 16 L9.6 16 L9.6 7.6 L7.6 7.6 L7.6 0 Z"
+      />
+    </svg>
   );
 }

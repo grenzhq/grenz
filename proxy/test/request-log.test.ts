@@ -45,26 +45,33 @@ describe("RequestLog", () => {
     log.close();
   });
 
-  test("recentByReasons filters to the given reasons, newest-first, with a stable id", () => {
+  test("repeated counts each distinct refusal, newest first, with details from its latest row", () => {
     const log = new RequestLog(dbPath);
-    log.record(entry({ ts: 1, decision: "allow", reason: "explicit_allow" }));
-    log.record(entry({ ts: 2, decision: "deny", reason: "tripwire", forwarded: false, status: null, count: 0 }));
-    log.record(entry({ ts: 3, decision: "allow", reason: "explicit_allow" }));
-    log.record(entry({ ts: 4, decision: "deny", reason: "flow_denied", forwarded: false, status: null, count: 0 }));
-    const events = log.recentByReasons(["tripwire", "flow_denied"], 10);
-    expect(events.map((e) => e.reason)).toEqual(["flow_denied", "tripwire"]); // newest-first
-    // ids are the SQLite rowids: monotonic, unique, newest has the larger id.
-    expect(events[0]!.id).toBeGreaterThan(events[1]!.id);
+    const deny = { decision: "deny", forwarded: false, status: null, count: 0 } as const;
+    log.record(entry({ ...deny, ts: 1, reason: "tripwire" })); // before the window
+    log.record(entry({ ...deny, ts: 10, reason: "explicit_deny", action: "repo:delete" }));
+    log.record(entry({ ...deny, ts: 11, reason: "explicit_deny", action: "admin:write" }));
+    log.record(entry({ ts: 12 }));
+    log.record(entry({ ...deny, ts: 13, reason: "explicit_deny", action: "repo:delete" }));
+    const rows = log.repeated(["explicit_deny", "tripwire"], 10, 10);
+    expect(rows.map((r) => [r.action, r.occurrences, r.ts])).toEqual([
+      ["repo:delete", 2, 13],
+      ["admin:write", 1, 11],
+    ]);
+    expect(rows[0]!.id).toBeGreaterThan(rows[1]!.id);
+    expect(log.repeated(["explicit_deny"], 10, 1)).toHaveLength(1);
+    expect(log.repeated([], 0, 10)).toEqual([]);
     log.close();
   });
 
-  test("recentByReasons honors the limit and returns [] for no reasons", () => {
+  test("repeated keeps a revoked agent's refusals to one entry", () => {
     const log = new RequestLog(dbPath);
-    for (let i = 0; i < 5; i++) {
-      log.record(entry({ ts: i, decision: "deny", reason: "tripwire", forwarded: false, status: null, count: 0 }));
+    for (const [i, action] of ["repo:read", "pr:read", "issue:read"].entries()) {
+      log.record(entry({ ts: i, action, reason: "token_revoked", decision: "deny", forwarded: false, status: null, count: 0 }));
     }
-    expect(log.recentByReasons(["tripwire"], 3).length).toBe(3);
-    expect(log.recentByReasons([], 10)).toEqual([]);
+    const rows = log.repeated(["token_revoked"], 0, 10);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.occurrences).toBe(3);
     log.close();
   });
 

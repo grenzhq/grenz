@@ -5,7 +5,7 @@ import { ListFilter, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ActionName } from "@/components/action-name";
 import { DecisionBadge } from "@/components/decision-badge";
-import { describeAction } from "@/lib/actions";
+import { describeRequest } from "@/lib/actions";
 import { reasonText } from "@/lib/reasons";
 import type { RequestRow } from "@/lib/types";
 
@@ -54,7 +54,7 @@ export function RequestDetail({
         <div className="border-border-soft border-b px-[18px] py-4">
           <p className="text-[14px] leading-snug">
             <span className="font-semibold">{req.agentId === "-" ? "An unknown caller" : req.agentId}</span>
-            {req.action === "-" ? " made a request" : ` tried to ${describeAction(req.action).phrase}`}
+            {req.action === "-" ? " made a request" : ` tried to ${describeRequest(req.action, req.target, req.method).phrase}`}
           </p>
           <pre className="bg-card-inset mt-3 rounded-md border px-3 py-2.5 font-mono text-[12px] leading-relaxed break-all whitespace-pre-wrap">
             {req.target || "No target recorded"}

@@ -27,7 +27,7 @@ import type {
   AgentRisk,
   Approval,
   BlastRadius,
-  FirewallEvent,
+  Firewall,
   RequestRow,
   Summary,
 } from "@/lib/types";
@@ -86,7 +86,7 @@ interface ConsoleData {
   blast: BlastRadius | null;
   budgets: AgentBudget[];
   risk: AgentRisk[];
-  firewall: FirewallEvent[];
+  firewall: Firewall;
   freshIds: ReadonlySet<number>;
   problem: Problem | null;
   decide: (id: string, action: "approve" | "deny") => Promise<DecideResult>;
@@ -117,7 +117,7 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
   const [blast, setBlast] = useState<BlastRadius | null>(null);
   const [budgets, setBudgets] = useState<AgentBudget[]>([]);
   const [risk, setRisk] = useState<AgentRisk[]>([]);
-  const [firewall, setFirewall] = useState<FirewallEvent[]>([]);
+  const [firewall, setFirewall] = useState<Firewall>({ events: [], totals: {} });
   const [freshIds, setFreshIds] = useState<ReadonlySet<number>>(new Set());
   const [problem, setProblem] = useState<Problem | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -134,12 +134,12 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
       getJson<Summary>("/api/summary"),
       getJson<{ requests: RequestRow[] }>(`/api/requests?limit=${PAGE}`),
       getJson<{ approvals: Approval[] }>("/api/approvals"),
-      getJson<{ events: FirewallEvent[] }>("/api/firewall"),
+      getJson<Firewall>("/api/firewall"),
     ]);
     setSummary(s);
     setRequests((held) => mergeNewest(held, r.requests));
     setApprovals(a.approvals);
-    setFirewall(fw.events);
+    setFirewall(fw);
     // Flag events newer than anything seen before — but never on first load,
     // so a page open doesn't pulse the whole backlog.
     const fresh = fw.events.filter((e) => e.id > seenMaxId.current).map((e) => e.id);

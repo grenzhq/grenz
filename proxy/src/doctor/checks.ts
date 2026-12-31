@@ -93,7 +93,7 @@ export function buildReport(inputs: DoctorInputs): Check[] {
   checks.push(
     inputs.policyError
       ? { name: "policy", status: "fail", detail: inputs.policyError }
-      : { name: "policy", status: "ok", detail: `policy.yaml compiles (${inputs.grantCount} grants)` },
+      : { name: "policy", status: "ok", detail: `policy.yaml compiles (${inputs.grantCount} ${inputs.grantCount === 1 ? "grant" : "grants"})` },
   );
 
   // credentials — one per upstream, unless the vault itself failed.

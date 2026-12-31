@@ -436,21 +436,35 @@ export class RequestLog {
   }
 
   /**
-   * The most recent entries whose reason is one of `reasons`, newest-first,
-   * each carrying its SQLite rowid so callers have a stable, monotonic key.
-   * Used by the firewall-activity feed to surface the last N defense events
-   * even under a flood of allows. Empty `reasons` returns [] (never a scan).
+   * What was refused for one of `reasons` since `sinceTs`: one entry per agent,
+   * request and reason, with how often it happened, newest first. An agent that
+   * retries all afternoon is one entry, and its count is the real one rather
+   * than however many fit in a page.
+   *
+   * A revoked token refuses everything, so those are one entry per agent
+   * whatever was asked; otherwise they would bury the event that revoked it.
+   * The id is the newest row's, so callers can tell when an entry has grown.
    */
-  recentByReasons(reasons: readonly string[], limit: number): Array<LogEntry & { id: number }> {
+  repeated(
+    reasons: readonly string[],
+    sinceTs: number,
+    limit: number,
+  ): Array<LogEntry & { id: number; occurrences: number }> {
     if (reasons.length === 0) return [];
     const placeholders = reasons.map(() => "?").join(",");
+    // With a single MAX(), SQLite takes the other columns from that same row.
     const rows = this.db
-      .query<Row & { id: number }, [...string[], number]>(
-        `SELECT * FROM requests WHERE reason IN (${placeholders}) ORDER BY id DESC LIMIT ?`,
+      .query<Row & { id: number; newest: number; occurrences: number }, [number, ...string[], number]>(
+        `SELECT *, MAX(id) AS newest, COUNT(*) AS occurrences FROM requests
+         WHERE ts >= ? AND reason IN (${placeholders})
+         GROUP BY agent_id, reason, shadow,
+           CASE WHEN reason = 'token_revoked' THEN '' ELSE json_array(tool, action, target) END
+         ORDER BY newest DESC LIMIT ?`,
       )
-      .all(...reasons, limit);
+      .all(sinceTs, ...reasons, limit);
     return rows.map((r) => ({
-      id: r.id,
+      id: r.newest,
+      occurrences: r.occurrences,
       ts: r.ts,
       agentId: r.agent_id,
       upstream: r.upstream,

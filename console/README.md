@@ -1,10 +1,14 @@
 # Grenz Console
 
 A local dashboard over the Grenz proxy's loopback admin API: live requests and
-the verdict on each, approvals you can answer in one click, a **Firewall
-Activity** feed naming each defense the proxy fires (tripwire, taint-flow,
-session pin, decoy, DLP, kill-switch, …), a form-based **Policy editor**, and
-an **Access** screen for the kill-switch and temporary grants.
+the verdict on each, approvals you can answer in one click, a **Firewall** feed
+naming each defense the proxy fired in the last 24 hours, a form-based **Policy**
+editor, and screens for cutting an agent off or granting it something for a
+while.
+
+Answered approvals keep their place for a moment, so a double click can never
+land on the next request. Search and filters on **Requests** cover the rows that
+are loaded; use *Load older* to reach further back.
 
 The admin token stays server-side (read from the Grenz home); the browser only
 talks to this app's API routes.
@@ -27,6 +31,7 @@ proxy at `http://127.0.0.1:8787`. Override with env vars:
 | `GRENZ_PROXY_URL` | `http://127.0.0.1:8787` | Where the proxy listens |
 | `GRENZ_HOME` | `../.grenz` | Grenz home (to read `admin.token`) |
 | `GRENZ_ADMIN_TOKEN` | — | Admin token directly (skips reading the file) |
+| `GRENZ_CONSOLE_HOSTS` | — | Extra host names the console answers to, comma-separated |
 
 Example against a proxy on a custom port and home:
 
@@ -79,6 +84,9 @@ admin API exposes.
   the network. Do not change the bind host to a public interface.
 - The `/api/*` routes reject **cross-site** browser requests (a CSRF guard), so a
   malicious page you visit cannot drive the console.
+- The same routes answer only to `localhost`, `127.0.0.1` and `[::1]`, so a page
+  that points its own domain at your machine (DNS rebinding) gets nothing. If you
+  reach the console by another name, list it in `GRENZ_CONSOLE_HOSTS`.
 - It intentionally trusts **local same-user access** — the same boundary as the
   `0600 admin.token` file, which any process running as you can already read. If
   you need multi-user or remote access, put the console behind your own

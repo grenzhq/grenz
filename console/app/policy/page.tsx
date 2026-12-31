@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Lock, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,14 +58,29 @@ export default function RulesPage() {
   const [newTool, setNewTool] = useState("");
   const { confirm, node: modalNode } = useModal();
 
+  /** An action is in one list: with two, the stricter wins and the other is dead
+   *  text that reads like permission. So adding it here takes it from there. */
   const addPattern = (tool: string, key: ListKey, value: string) => {
-    const v = value.trim();
-    if (!v) return;
-    edit((g) => {
-      const t = g.find((x) => x.tool === tool);
-      if (t && !t[key].includes(v)) t[key].push(v);
-      return g;
-    });
+    const grant = grants.find((g) => g.tool === tool);
+    if (!grant || grant[key].includes(value)) return;
+    const from = LISTS.find((l) => l.key !== key && grant[l.key].includes(value));
+    const scoped = LISTS.find((l) => l.key !== key && grant[l.key].some((e) => isScoped(e) && e.action === value));
+    edit((held) =>
+      held.map((g) =>
+        g.tool !== tool
+          ? g
+          : {
+              ...g,
+              allow: g.allow.filter((e) => e !== value),
+              require_approval: g.require_approval.filter((e) => e !== value),
+              deny: g.deny.filter((e) => e !== value),
+              [key]: [...g[key], value],
+            },
+      ),
+    );
+    const to = LISTS.find((l) => l.key === key)?.label;
+    if (from) setMsg({ kind: "info", text: `Moved ${value} from ${from.label} to ${to}.` });
+    else if (scoped) setMsg({ kind: "warn", text: `${value} is also under ${scoped.label} in policy.yaml. The stricter one wins.` });
   };
   const removeEntry = (tool: string, key: ListKey, idx: number) =>
     edit((g) => {
@@ -212,8 +227,8 @@ function ToolRules({
       title={<span className="font-mono text-[13.5px]">{g.tool}</span>}
       action={
         editable && (
-          <Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5" onClick={onRemoveTool} aria-label={`Remove ${g.tool}`}>
-            <X className="size-3.5" />
+          <Button variant="ghost" size="sm" className="text-muted-foreground -my-1 -mr-2" onClick={onRemoveTool}>
+            Remove<span className="sr-only"> {g.tool}</span>
           </Button>
         )
       }
@@ -226,15 +241,16 @@ function ToolRules({
             {g[key].map((e, i) => (
               <span
                 key={isScoped(e) ? `s${i}` : e}
-                title={isScoped(e) ? "Limited to specific targets. Edit it in policy.yaml." : undefined}
+                title={isScoped(e) ? "Carries a target, message or schedule. Edit it in policy.yaml." : undefined}
                 className={cn(
-                  "inline-flex max-w-full items-start gap-1 rounded-md border px-2 py-0.5 font-mono text-[12px]",
-                  editable && !isScoped(e) && "pr-1",
+                  "inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[12px]",
+                  editable && !isScoped(e) && "py-0 pr-0",
                   chipClass,
                 )}
               >
                 {isScoped(e) ? (
                   <span className="min-w-0 break-words">
+                    <Lock aria-label="Edited in policy.yaml" className="mr-1 inline size-3 -translate-y-px opacity-60" />
                     {scoped(e).action}
                     {scoped(e).targets && (
                       <span className="text-muted-foreground"> on {scoped(e).targets}</span>
@@ -248,7 +264,7 @@ function ToolRules({
                         type="button"
                         onClick={() => onRemove(key, i)}
                         aria-label={`Remove ${e} from ${label}`}
-                        className="hover:bg-foreground/10 focus-visible:ring-ring/50 mt-px rounded-sm p-0.5 outline-none focus-visible:ring-2"
+                        className="hover:bg-foreground/10 focus-visible:ring-ring/50 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-2"
                       >
                         <X className="size-3" />
                       </button>
@@ -265,6 +281,8 @@ function ToolRules({
   );
 }
 
+const ACTION = /^(\*|[^\s:]+:\S+)$/;
+
 /** Type an action, or pick one the tool really has. */
 function AddRule({
   tool,
@@ -278,23 +296,33 @@ function AddRule({
   onAdd: (value: string) => void;
 }) {
   const [value, setValue] = useState("");
+  const [invalid, setInvalid] = useState(false);
   const id = useId();
   return (
     <form
-      className="mt-2.5 flex gap-2"
+      className="mt-2.5 flex flex-wrap gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        onAdd(value);
+        const action = value.trim();
+        if (!ACTION.test(action)) {
+          setInvalid(true);
+          return;
+        }
+        onAdd(action);
         setValue("");
       }}
     >
       <Input
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setInvalid(false);
+        }}
+        aria-invalid={invalid}
         list={options.length > 0 ? id : undefined}
         placeholder="Add an action"
         aria-label={`Add an action to ${list} for ${tool}`}
-        className="h-[30px] font-mono text-[12px] placeholder:font-sans"
+        className="h-[30px] flex-1 font-mono text-[12px] placeholder:font-sans"
       />
       {options.length > 0 && (
         <datalist id={id}>
@@ -306,6 +334,11 @@ function AddRule({
       <Button type="submit" size="sm" variant="outline" className="h-[30px]" disabled={!value.trim()}>
         Add
       </Button>
+      {invalid && (
+        <p role="alert" className="text-deny-foreground basis-full text-[12.5px]">
+          An action looks like pr:merge, pr:* or *, with no spaces.
+        </p>
+      )}
     </form>
   );
 }

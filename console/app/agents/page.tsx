@@ -11,6 +11,9 @@ import type { Severity, UpstreamExposure } from "@/lib/types";
 
 const LEVEL: Record<Severity, string> = { low: "Low", elevated: "Elevated", high: "High" };
 
+/** Below this many requests, "Low" would be a guess. */
+const ENOUGH = 10;
+
 export default function AgentsPage() {
   const { risk, blast, ready } = useConsole();
   const upstreams = blast?.upstreams ?? [];
@@ -26,7 +29,7 @@ export default function AgentsPage() {
         .
       </PageHeader>
 
-      <Panel title="Risk" description="From each agent's own recent traffic: how often it is refused, and for how many different things.">
+      <Panel title="Risk" description="How often each agent was refused in the last 15 minutes, and for how many different things.">
         {risk.length === 0 ? (
           <EmptyNote>{ready ? "No agent has made a request yet." : "Loading"}</EmptyNote>
         ) : (
@@ -38,10 +41,16 @@ export default function AgentsPage() {
             >
               <span className="min-w-[120px] font-medium">{a.agent}</span>
               <span className="w-[96px]">
-                <DecisionBadge decision={severityTone(a.level)}>{LEVEL[a.level]}</DecisionBadge>
+                {a.level === "low" && a.total < ENOUGH ? (
+                  <span className="text-muted-foreground whitespace-nowrap">{a.total === 0 ? "Quiet" : "Too few to say"}</span>
+                ) : (
+                  <DecisionBadge decision={severityTone(a.level)}>{LEVEL[a.level]}</DecisionBadge>
+                )}
               </span>
               <span className="text-muted-foreground ml-auto tabular-nums">
-                {formatCount(a.deny)} of {formatCount(a.total)} refused ({percent(a.deny, a.total)})
+                {a.total === 0
+                  ? "no requests"
+                  : `${formatCount(a.deny)} of ${formatCount(a.total)} refused (${percent(a.deny, a.total)})`}
               </span>
             </Link>
           ))
@@ -50,7 +59,15 @@ export default function AgentsPage() {
 
       <Panel
         title="Reach"
-        description="What your policy lets every agent do with each tool."
+        description={
+          <>
+            What your policy lets every agent do with each tool. Shell commands are under{" "}
+            <Link href="/permissions" className="text-primary font-medium hover:underline">
+              Permissions
+            </Link>
+            .
+          </>
+        }
         action={
           blast && (
             <DecisionBadge decision={severityTone(blast.severity)}>{LEVEL[blast.severity]} exposure</DecisionBadge>

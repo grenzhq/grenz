@@ -17,9 +17,9 @@ import { reasonText } from "@/lib/reasons";
 import type { RequestRow } from "@/lib/types";
 
 /**
- * On a phone a row is two lines (action over target) beside its verdict; the
- * columns come in as there is room for them. The target is the column that
- * flexes, since it is the one that tells two otherwise equal rows apart.
+ * In a narrow space a row is two lines (action over target) beside its verdict;
+ * the columns come in as there is room for them, measured on the table itself
+ * because the sidebar and the detail panel both take from it.
  */
 export function RequestsTable({
   rows,
@@ -56,14 +56,15 @@ export function RequestsTable({
   }
 
   return (
+    <div className="@container">
     <Table className="table-fixed text-[13px]">
       <TableHeader className="[&_th]:text-muted-foreground [&_th]:h-9 [&_th]:text-xs">
         <TableRow className="hover:bg-transparent">
           <TableHead className="w-[58px] pl-[18px]">When</TableHead>
-          <TableHead className="hidden w-[112px] md:table-cell">Agent</TableHead>
-          <TableHead className="md:w-[200px]">Action</TableHead>
-          <TableHead className="hidden md:table-cell">Target</TableHead>
-          {showReason && <TableHead className="hidden w-[156px] lg:table-cell">Why</TableHead>}
+          <TableHead className="hidden w-[112px] @2xl:table-cell">Agent</TableHead>
+          <TableHead className="@2xl:w-[180px]">Action</TableHead>
+          <TableHead className="hidden @2xl:table-cell">Target</TableHead>
+          {showReason && <TableHead className="hidden w-[140px] @4xl:table-cell">Why</TableHead>}
           <TableHead className="w-[104px] pr-[18px] text-right">Decision</TableHead>
         </TableRow>
       </TableHeader>
@@ -86,25 +87,25 @@ export function RequestsTable({
             <TableCell className="text-muted-foreground py-2.5 pl-[18px] tabular-nums">
               {timeAgo(r.ts, now)}
             </TableCell>
-            <TableCell className="hidden truncate py-2.5 md:table-cell">{r.agentId}</TableCell>
+            <TableCell className="hidden truncate py-2.5 @2xl:table-cell">{r.agentId}</TableCell>
             <TableCell className="truncate py-2.5">
               <ActionName tool={r.tool} action={r.action} className="text-[12.5px]" />
-              <span className="text-muted-foreground mt-0.5 line-clamp-2 font-mono text-[11.5px] break-all whitespace-normal md:hidden">
+              <span className="text-muted-foreground mt-0.5 line-clamp-2 font-mono text-[11.5px] break-all whitespace-normal @2xl:hidden">
                 {r.target}
               </span>
             </TableCell>
             <TableCell
-              className="text-muted-foreground hidden truncate py-2.5 font-mono text-[12.5px] md:table-cell"
+              className="text-muted-foreground hidden truncate py-2.5 font-mono text-[12.5px] @2xl:table-cell"
               title={r.target}
             >
-              {r.target}
+              <Target text={r.target} />
             </TableCell>
             {showReason && (
               <TableCell
-                className="text-muted-foreground hidden truncate py-2.5 lg:table-cell"
+                className="text-muted-foreground hidden truncate py-2.5 @4xl:table-cell"
                 title={reasonText(r.reason).long}
               >
-                {reasonText(r.reason).short}
+                {r.reason !== "explicit_allow" && reasonText(r.reason).short}
               </TableCell>
             )}
             <TableCell className="py-2.5 pr-[18px] text-right">
@@ -114,5 +115,18 @@ export function RequestsTable({
         ))}
       </TableBody>
     </Table>
+    </div>
+  );
+}
+
+/** A path is told apart by its end, so that is the part that is kept. */
+function Target({ text }: { text: string }) {
+  const cut = text.startsWith("/") ? text.split("/").slice(0, -2).join("/").length : 0;
+  if (cut < 8) return text;
+  return (
+    <span className="flex">
+      <span className="truncate">{text.slice(0, cut)}</span>
+      <span className="max-w-[85%] shrink-0 truncate">{text.slice(cut)}</span>
+    </span>
   );
 }

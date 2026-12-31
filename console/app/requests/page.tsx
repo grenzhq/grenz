@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,14 @@ function Requests() {
   const steady = useSteadyRows(filtered, scrolled || selectedId !== null);
 
   const filtering = decision !== "all" || agent !== "all" || query.trim() !== "";
-  const selected = requests.find((r) => r.id === selectedId) ?? null;
+  const selected = filtered.find((r) => r.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (selectedId === null) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && setSelectedId(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId]);
 
   const docked = wide && selected !== null;
 
@@ -115,12 +122,12 @@ function Requests() {
       <PageHeader title="Requests">Everything your agents asked for, newest first.</PageHeader>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[200px] flex-1 basis-full sm:basis-0">
+        <div className="relative min-w-[200px] flex-1 basis-full lg:basis-0">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search action, target or reason"
+            placeholder="Search the loaded requests"
             aria-label="Search requests"
             className="h-[34px] pl-9 md:text-[13px]"
           />
@@ -163,7 +170,7 @@ function Requests() {
         <Card className="flex min-h-0 min-w-0 flex-col gap-0 overflow-hidden py-0">
           <div
             ref={list}
-            className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
+            className="min-h-0 flex-1 overflow-auto [scrollbar-width:thin]"
             onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
             {...steady.pointer}
           >
@@ -174,7 +181,7 @@ function Requests() {
               showReason={!docked}
               emptyMessage={
                 filtering
-                  ? "None of the loaded requests match. Clear the filters or load older ones."
+                  ? "None of the loaded requests match. Older ones are not searched until you load them."
                   : "No requests yet. This fills in as your agents work."
               }
             />

@@ -22,7 +22,7 @@ const PHRASES: Readonly<Record<string, string>> = {
   "actions:read": "read CI runs",
   "actions:write": "change or run CI",
   "admin:write": "change repository settings or access",
-  "data:delete": "delete something for good",
+  "data:delete": "delete or overwrite something",
   "api:write": "make a change GitHub has no name for here",
   "comment:write": "write a comment",
   "comment:delete": "delete a comment",
@@ -46,25 +46,57 @@ const TAGS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^dlp:/, "The request carries something that looks like a credential."],
 ];
 
+/** Actions a second request cannot simply put back. */
+const PERMANENT: ReadonlySet<string> = new Set([
+  "repo:delete", "data:delete", "comment:delete", "attachment:delete", "exec:rm", "exec:rmdir", "exec:shred",
+]);
+
+/** Targets that say more than the action does, most specific first. */
+const NAMED: ReadonlyArray<readonly [action: RegExp, target: RegExp, phrase: (...parts: string[]) => string]> = [
+  [/^pr:merge$/, /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/, (repo, n) => `merge pull request #${n} in ${repo}`],
+  [/^pr:approve$/, /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\//, (repo, n) => `approve pull request #${n} in ${repo} as you`],
+  [/^data:delete$/, /^\/repos\/([^/]+\/[^/]+)\/git\/refs\/heads\/(.+)$/, (repo, ref) => `delete the branch ${ref} in ${repo}`],
+  [/^data:delete$/, /^\/repos\/([^/]+\/[^/]+)\/git\/refs\/tags\/(.+)$/, (repo, ref) => `delete the tag ${ref} in ${repo}`],
+  [/^repo:delete$/, /^\/repos\/([^/]+\/[^/]+)$/, (repo) => `delete the repository ${repo}`],
+  [/^exec:git$/, /^git push (?:-u |--set-upstream )?([\w./-]+) ([\w./-]+)$/, (remote, ref) => `push ${ref} to ${remote}`],
+];
+
 export interface ActionPhrase {
   readonly action: string;
+  /** Completes "claude-code wants to …". */
   readonly phrase: string;
   /** Why it was held, when the reason is something other than a plain rule. */
   readonly because: string | null;
+  readonly permanent: boolean;
 }
 
-export function describeAction(raw: string): ActionPhrase {
+export function describeRequest(raw: string, target: string, method: string): ActionPhrase {
   const m = /^(.*?) \[([^\]]*)\]$/.exec(raw);
   const action = m?.[1] ?? raw;
   const tag = m?.[2];
-  const binary = /^exec:(.+)$/.exec(action)?.[1];
-  const tool = /^call:(.+)$/.exec(action)?.[1];
-  const phrase =
-    PHRASES[action] ??
-    (binary ? `run ${binary}` : tool ? `use the ${tool} tool` : `do ${action}`);
   return {
     action,
-    phrase,
+    phrase: phraseFor(action, target, method),
     because: tag === undefined ? null : (TAGS.find(([re]) => re.test(tag))?.[1] ?? tag),
+    permanent: PERMANENT.has(action),
   };
+}
+
+function phraseFor(action: string, target: string, method: string): string {
+  // A force push loses commits the same way a delete does, so the two share an
+  // action. The person answering still has to be told which one it is.
+  const forced = method !== "DELETE" ? /^\/repos\/([^/]+\/[^/]+)\/git\/refs\/(?:heads|tags)\/(.+)$/.exec(target) : null;
+  if (action === "data:delete" && forced) return `force-push over ${forced[2]} in ${forced[1]}`;
+  for (const [forAction, forTarget, phrase] of NAMED) {
+    const parts = forAction.test(action) ? forTarget.exec(target) : null;
+    if (parts) return phrase(...parts.slice(1));
+  }
+  const binary = /^exec:(.+)$/.exec(action)?.[1];
+  if (binary) {
+    // `git push --force …` is a push that would otherwise read as "run git".
+    const verb = /^\S+ ([a-z][a-z-]*)(?= |$)/.exec(target)?.[1];
+    return verb && target.startsWith(`${binary} `) ? `run ${binary} ${verb}` : `run ${binary}`;
+  }
+  const tool = /^call:(.+)$/.exec(action)?.[1];
+  return PHRASES[action] ?? (tool ? `use the ${tool} tool` : `do ${action}`);
 }

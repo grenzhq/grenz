@@ -24,6 +24,11 @@ const STRIP_REQUEST_HEADERS = new Set([
   "transfer-encoding",
   "upgrade",
   "content-length",
+  // Policy judged the method on the request line. Upstreams built on Rack (and
+  // others) let these replace it, turning an allowed POST into a DELETE.
+  "x-http-method-override",
+  "x-http-method",
+  "x-method-override",
 ]);
 
 const STRIP_RESPONSE_HEADERS = new Set([

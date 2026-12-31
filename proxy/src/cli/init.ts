@@ -9,7 +9,7 @@
 import { mkdir, chmod } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { grenzPaths } from "../config/paths.ts";
+import { grenzPaths, type GrenzPaths } from "../config/paths.ts";
 import { AgeFileCredentialStore } from "../vault/age-file.ts";
 import { ensureAdminToken } from "../admin/token.ts";
 import { generateToken, hashToken } from "../util/token.ts";
@@ -46,6 +46,35 @@ export function repoContainingHome(home: string): string | null {
     if (parent === dir) return null; // filesystem root
     dir = parent;
   }
+}
+
+/** Keep the vault + keys out of version control. Written only if absent, so a
+ *  user's customized .gitignore is never clobbered. Every command that can
+ *  create a home calls this BEFORE writing a secret into it. */
+export async function ensureHomeGitignore(paths: GrenzPaths): Promise<void> {
+  if (!existsSync(paths.gitignore)) await Bun.write(paths.gitignore, homeGitignore());
+}
+
+/** The home holds the vault + age identity + admin token. If it sits inside a
+ *  git repo the agent works in, the agent can read those secrets directly —
+ *  `.gitignore` stops a commit, not a read. Steer toward a home outside the
+ *  worktree (a global `GRENZ_HOME`) for agents you don't fully trust. */
+export function warnIfHomeInRepo(home: string): void {
+  const repoRoot = repoContainingHome(home);
+  if (repoRoot === null) return;
+  process.stderr.write(
+    [
+      ``,
+      `  ⚠ This Grenz home is inside a git repository:`,
+      `      ${repoRoot}`,
+      `    A .gitignore keeps its vault + keys from being committed, but an agent`,
+      `    running in this repo can still READ them. For agents you don't fully`,
+      `    trust, keep the home OUTSIDE their worktree. Put this in your shell`,
+      `    profile, then run the same command again:`,
+      `        export GRENZ_HOME="$HOME/.grenz"`,
+      ``,
+    ].join("\n") + "\n",
+  );
 }
 
 function grenzYaml(agentId: string, tokenHash: string): string {
@@ -132,6 +161,7 @@ export async function runInit(args: ParsedArgs): Promise<number> {
   }
 
   await mkdir(paths.home, { recursive: true });
+  await ensureHomeGitignore(paths);
 
   // Age identity — generate only if absent so we never orphan an existing vault.
   const hasIdentity = await Bun.file(paths.identity).exists();
@@ -152,12 +182,6 @@ export async function runInit(args: ParsedArgs): Promise<number> {
 
   await Bun.write(paths.config, grenzYaml(DEFAULT_AGENT_ID, tokenHash));
   await Bun.write(paths.policy, policyYaml(DEFAULT_AGENT_ID));
-
-  // Keep the vault + keys out of version control. Write only if absent so a
-  // user's customized .gitignore is never clobbered on a --force re-init.
-  if (!existsSync(paths.gitignore)) {
-    await Bun.write(paths.gitignore, homeGitignore());
-  }
 
   process.stdout.write(
     [
@@ -186,25 +210,6 @@ export async function runInit(args: ParsedArgs): Promise<number> {
     ].join("\n") + "\n",
   );
 
-  // The home holds the vault + age identity + admin token. If it sits inside a
-  // git repo the agent works in, the agent can read those secrets directly —
-  // `.gitignore` stops a commit, not a read. Steer toward a home outside the
-  // worktree (a global `GRENZ_HOME`) for agents you don't fully trust.
-  const repoRoot = repoContainingHome(paths.home);
-  if (repoRoot !== null) {
-    process.stderr.write(
-      [
-        ``,
-        `  ⚠ This Grenz home is inside a git repository:`,
-        `      ${repoRoot}`,
-        `    A .gitignore was written so its vault + keys are not committed — but an`,
-        `    agent running in this repo can still READ them. For agents you don't`,
-        `    fully trust, keep the home OUTSIDE their worktree:`,
-        `        export GRENZ_HOME="$HOME/.grenz" && grenz init`,
-        ``,
-      ].join("\n") + "\n",
-    );
-  }
-
+  warnIfHomeInRepo(paths.home);
   return 0;
 }

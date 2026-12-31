@@ -3,6 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyProtect, PRESETS } from "../src/cli/protect.ts";
+import { homeGitignore } from "../src/cli/init.ts";
 import { grenzPaths } from "../src/config/paths.ts";
 import { compilePolicyYaml } from "../src/policy/compile.ts";
 import { AgeFileCredentialStore } from "../src/vault/age-file.ts";
@@ -49,6 +50,12 @@ describe("grenz protect (applyProtect)", () => {
     expect(await Bun.file(paths.policy).text()).not.toContain(SECRET);
     expect(await Bun.file(paths.config).text()).not.toContain(SECRET);
     expect(await Bun.file(paths.vault).text()).not.toContain(SECRET); // vault is age-encrypted
+  });
+
+  test("the home is git-ignored, so `git add .` cannot commit the vault or its key", async () => {
+    const paths = grenzPaths(home);
+    await applyProtect({ paths, tool: "github", preset: GH, preference: "normal", secret: SECRET });
+    expect(await Bun.file(paths.gitignore).text()).toBe(homeGitignore());
   });
 
   test("strict preference gates the sensitive edits too", async () => {

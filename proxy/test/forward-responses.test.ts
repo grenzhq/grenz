@@ -113,3 +113,26 @@ describe("forward with responseLimit", () => {
     }
   });
 });
+
+test("a method-override header never reaches the upstream", async () => {
+  let seen: Headers | null = null;
+  server = Bun.serve({ port: 0, fetch: (req) => { seen = req.headers; return new Response("ok"); } });
+  await forward({
+    upstream: upstream(server.port),
+    credential: "tok",
+    method: "POST",
+    url: `http://127.0.0.1:${server.port}/`,
+    requestHeaders: new Headers({
+      "X-HTTP-Method-Override": "DELETE",
+      "X-HTTP-Method": "DELETE",
+      "X-Method-Override": "DELETE",
+      "x-kept": "1",
+    }),
+    body: null,
+  });
+  const got = seen as Headers | null;
+  expect(got?.get("x-kept")).toBe("1");
+  for (const h of ["x-http-method-override", "x-http-method", "x-method-override"]) {
+    expect(got?.get(h)).toBeNull();
+  }
+});
